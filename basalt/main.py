@@ -267,8 +267,24 @@ class BasaltWindow(Adw.ApplicationWindow):
         base_y = y + self.canvas.origin_y - 120
         for i, path in enumerate(paths):
             item = self.storage.import_file(path)
-            self._add_file_card(item, base_x + (i % 5) * 24, base_y + (i % 5) * 24)
-        self.status_label.set_label(f"Adăugate {len(paths)} fișiere pe canvas")
+            self.add_note(
+                {
+                    "id": "note-" + uuid.uuid4().hex[:8],
+                    "x": base_x + (i % 5) * 24,
+                    "y": base_y + (i % 5) * 24,
+                    "title": "Notă nouă",
+                    "body": "",
+                    "attachments": [
+                        {
+                            "id": item["id"],
+                            "file": item["file"],
+                            "kind": item["kind"],
+                            "name": Path(path).name,
+                        }
+                    ],
+                }
+            )
+        self.status_label.set_label(f"Adăugate {len(paths)} note pe canvas")
         return True
 
     def _on_background_clicked(self, button):
