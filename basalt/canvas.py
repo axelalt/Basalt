@@ -45,7 +45,10 @@ class Canvas(Gtk.Fixed):
         self.add_controller(draw)
 
         scroll = Gtk.EventControllerScroll()
-        scroll.set_flags(Gtk.EventControllerScrollFlags.BOTH)
+        scroll.set_flags(
+            Gtk.EventControllerScrollFlags.VERTICAL
+            | Gtk.EventControllerScrollFlags.HORIZONTAL
+        )
         scroll.connect("scroll", self._on_scroll)
         self.add_controller(scroll)
 

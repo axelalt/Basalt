@@ -29,9 +29,13 @@ own. No account, no cloud, no subscription.
 ## Dependencies
 
 - Python 3.10+
-- PyGObject, GTK 4.10+, libadwaita 1.x
-- Fedora: `sudo dnf install python3-gobject gtk4 libadwaita`
-- Ubuntu/Debian: `sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1`
+- PyGObject + pycairo, GTK 4.10+, libadwaita 1.x
+- Fedora: `sudo dnf install python3-gobject python3-pycairo gtk4 libadwaita`
+- Ubuntu/Debian: `sudo apt install python3-gi python3-cairo python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1`
+
+Desenarea pe canvas necesită integrarea pycairo (`gi._gi_cairo`). Dacă la
+pornire vezi mesajul despre integrarea pycairo, instalează pachetul care
+furnizează acel modul.
 
 ## Run
 

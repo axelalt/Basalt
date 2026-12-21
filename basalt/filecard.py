@@ -45,8 +45,8 @@ class FileCard(Gtk.Box):
         else:
             self.append(self._icon_body(self._icon_name(file_name)))
 
+        self._last_click_time = 0
         click = Gtk.GestureClick()
-        click.set_n_press(2)
         click.connect("pressed", self._on_pressed)
         self.add_controller(click)
 
@@ -69,7 +69,7 @@ class FileCard(Gtk.Box):
                     max(int(h * scale), 1),
                     GdkPixbuf.InterpType.BILINEAR,
                 )
-            picture = Gtk.Picture.for_paintable(Gdk.Texture.for_pixbuf(pixbuf))
+            picture = Gtk.Picture.new_for_paintable(Gdk.Texture.new_for_pixbuf(pixbuf))
             picture.set_content_fit(Gtk.ContentFit.CONTAIN)
             picture.set_can_shrink(True)
             picture.set_margin_start(12)
@@ -91,12 +91,15 @@ class FileCard(Gtk.Box):
         return box
 
     def _on_pressed(self, gesture, n_press, x, y):
-        if n_press != 2:
-            return
         if self.canvas is not None and self.canvas.connect_mode:
             return
-        uri = GLib.filename_to_uri(str(self.path))
-        Gtk.show_uri(self.get_root(), uri, Gdk.CURRENT_TIME)
+        now = GLib.get_monotonic_time()
+        if now - self._last_click_time < 400000:
+            self._last_click_time = 0
+            uri = GLib.filename_to_uri(str(self.path))
+            Gtk.show_uri(self.get_root(), uri, Gdk.CURRENT_TIME)
+        else:
+            self._last_click_time = now
 
     def _on_drag(self, gesture, dx, dy):
         if self.canvas is not None and self.canvas.connect_mode:

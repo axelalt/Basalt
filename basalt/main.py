@@ -10,6 +10,16 @@ gi.require_version("Gdk", "4.0")
 
 from gi.repository import Adw, Gdk, GLib, Gtk
 
+try:
+    import cairo  # noqa: F401
+
+    gi.require_foreign("cairo")
+except ImportError:
+    print(
+        "Basalt: integrarea pycairo lipseste (de ex. pachetul python3-gi-cairo); "
+        "desenele si legaturile nu vor functiona."
+    )
+
 from .canvas import Canvas
 from .filecard import FileCard
 from .note import NoteCard
@@ -100,11 +110,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.canvas = Canvas()
         layout.append(self.canvas)
 
-        try:
-            file_list_type = Gdk.FileList.__gtype__
-        except AttributeError:
-            file_list_type = getattr(Gdk.FileList, "$gtype")()
-        drop = Gtk.DropTarget.new(file_list_type, Gdk.DragAction.COPY)
+        drop = Gtk.DropTarget.new(Gdk.FileList.__gtype__, Gdk.DragAction.COPY)
         drop.connect("drop", self._on_drop_files)
         self.canvas.add_controller(drop)
 
