@@ -95,7 +95,6 @@ class Canvas(Gtk.Overlay):
         motion.set_propagation_phase(Gtk.PropagationPhase.BUBBLE)
         motion.connect("motion", self._on_motion)
         self.add_controller(motion)
-        self.add_tick_callback(self._sync_open_item)
 
     def add_item(self, item, vx, vy):
         item.canvas = self
@@ -107,6 +106,8 @@ class Canvas(Gtk.Overlay):
 
     def clear(self):
         for item in list(self.items.values()):
+            if hasattr(item, "_normal_size_request"):
+                self._restore_open_item(item)
             self.items_area.remove(item)
         self.items.clear()
         self.edges.clear()
@@ -128,6 +129,8 @@ class Canvas(Gtk.Overlay):
 
     def delete_item(self, item):
         if item.item_id in self.items:
+            if hasattr(item, "_normal_size_request"):
+                self._restore_open_item(item)
             self.items_area.remove(item)
             del self.items[item.item_id]
         self.edges = [
@@ -141,44 +144,33 @@ class Canvas(Gtk.Overlay):
         self.edges_area.queue_draw()
 
     def _restore_open_item(self, item):
-        if hasattr(item, "_normal_size_request"):
-            item.set_size_request(*item._normal_size_request)
-            item.vx = item._normal_vx
-            item.vy = item._normal_vy
-            self.move_item(item)
-            del item._normal_size_request
-            del item._normal_vx
-            del item._normal_vy
+        if not hasattr(item, "_normal_size_request"):
+            return
+        if item.get_parent() is self:
+            self.remove_overlay(item)
+        item.set_size_request(*item._normal_size_request)
+        item.set_hexpand(item._normal_hexpand)
+        item.set_vexpand(item._normal_vexpan)
+        self.items_area.put(item, item.vx - self.origin_x, item.vy - self.origin_y)
+        del item._normal_size_request
+        del item._normal_hexpand
+        del item._normal_vexpan
 
     def open_item(self, item):
+        if hasattr(item, "_normal_size_request") and item.get_parent() is self:
+            self.select_item(item)
+            return
         if not hasattr(item, "_normal_size_request"):
-            item._normal_vx = item.vx
-            item._normal_vy = item.vy
             item._normal_size_request = item.get_size_request()
+            item._normal_hexpand = item.get_hexpand()
+            item._normal_vexpan = item.get_vexpand()
         self.select_item(item)
-        width = self.get_width()
-        height = self.get_height()
-        if width > 0 and height > 0:
-            item.set_size_request(width, height)
-            item.vx = self.origin_x
-            item.vy = self.origin_y
-            self.items_area.remove(item)
-            self.items_area.put(item, 0, 0)
+        self.items_area.remove(item)
+        item.set_size_request(0, 0)
+        item.set_hexpand(True)
+        item.set_vexpand(True)
+        self.add_overlay(item)
         self.edges_area.queue_draw()
-
-    def _sync_open_item(self, widget, frame_clock):
-        item = self.selected_item
-        if item is not None and hasattr(item, "_normal_size_request"):
-            width = self.get_width()
-            height = self.get_height()
-            if width > 0 and height > 0:
-                if item.get_size_request() != (width, height):
-                    item.set_size_request(width, height)
-                if item.vx != self.origin_x or item.vy != self.origin_y:
-                    item.vx = self.origin_x
-                    item.vy = self.origin_y
-                    self.move_item(item)
-        return True
 
     def select_item(self, item):
         if self.selected_item is not None and self.selected_item is not item:
@@ -270,6 +262,8 @@ class Canvas(Gtk.Overlay):
         self.edges_area.queue_draw()
 
     def get_item_at(self, x, y):
+        if self.selected_item is not None and hasattr(self.selected_item, "_normal_size_request"):
+            return self.selected_item
         for item in self.items.values():
             ix = item.vx - self.origin_x
             iy = item.vy - self.origin_y
@@ -330,6 +324,8 @@ class Canvas(Gtk.Overlay):
             return
         if item is not None and hasattr(item, "title_entry") and n_press == 1:
             self.select_item(item)
+        if item is not None and hasattr(item, "_normal_size_request"):
+            return
         if item is not None and self._interactive_at(item, x, y):
             return
         if item is not None and getattr(item, "pinned", False) and not self.connect_mode:
@@ -389,6 +385,15 @@ class Canvas(Gtk.Overlay):
 
         open_button.connect("clicked", on_open)
         box.append(open_button)
+        close_button = Gtk.Button(label="Închide nota")
+
+        def on_close(button):
+            self.select_item(None)
+            popover.popdown()
+            self._context_popover = None
+
+        close_button.connect("clicked", on_close)
+        box.append(close_button)
         popover.set_child(box)
         popover.connect("closed", lambda p: p.unparent())
         popover.set_parent(self)

@@ -24,6 +24,7 @@ except ImportError:
         "desenele si legaturile nu vor functiona."
     )
 
+from . import __version__
 from .canvas import Canvas
 from .color import hex_to_rgba
 from .filecard import FileCard
@@ -95,7 +96,7 @@ def default_project_folder():
 class BasaltWindow(Adw.ApplicationWindow):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.set_title("Basalt")
+        self.set_title(f"Basalt {__version__}")
         default_width, default_height = 1100, 720
         display = Gdk.Display.get_default()
         if display is not None:
@@ -179,6 +180,8 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.sidebar_scroll.set_vexpand(True)
         self.sidebar_scroll.set_min_content_width(240)
         self.sidebar_scroll.set_max_content_width(240)
+        self.sidebar_scroll.set_min_content_height(0)
+        self.sidebar_scroll.set_max_content_height(600)
         self.sidebar_scroll.set_child(self.sidebar_list)
         self.sidebar.append(self.sidebar_scroll)
         content.append(self.sidebar)
