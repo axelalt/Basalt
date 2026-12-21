@@ -57,7 +57,7 @@ class Canvas(Gtk.Fixed):
         self.add_controller(scroll)
 
         drag = Gtk.GestureDrag()
-        drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        drag.set_propagation_phase(Gtk.PropagationPhase.BUBBLE)
         drag.connect("drag-begin", self._on_drag_begin)
         drag.connect("drag-update", self._on_drag_update)
         drag.connect("drag-end", self._on_drag_end)
