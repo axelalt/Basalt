@@ -42,8 +42,11 @@ class Canvas(Gtk.Overlay):
         self.pending_from = None
         self.selected_item = None
         self.selected_ink = None
+        self.hover_ink = None
         self.on_select = None
         self.on_note_pinned = None
+        self.on_before_change = None
+        self._move_recorded = False
         self._context_popover = None
         self.pending_x = 0.0
         self.pending_y = 0.0
@@ -117,6 +120,8 @@ class Canvas(Gtk.Overlay):
         self.pending_from = None
         self.selected_item = None
         self.selected_ink = None
+        self.hover_ink = None
+        self._move_recorded = False
         self._press_mode = None
         self._press_item = None
         self.origin_x = 0.0
@@ -143,6 +148,14 @@ class Canvas(Gtk.Overlay):
         self.pending_from = None
         if self.selected_item is item:
             self.selected_item = None
+        if self.selected_ink is not None:
+            ink_exists = any(
+                ink["id"] == self.selected_ink["id"]
+                for ink in self.edges + self.strokes
+            )
+            if not ink_exists:
+                self.selected_ink = None
+        self.hover_ink = None
         self.edges_area.queue_draw()
 
     def _restore_open_item(self, item):
@@ -255,6 +268,7 @@ class Canvas(Gtk.Overlay):
         self.pan_mode = active
         self._press_mode = None
         self._press_item = None
+        self.set_cursor(Gdk.Cursor.new_from_name("grab") if active else None)
 
     def set_connect_mode(self, active):
         self.connect_mode = active
@@ -265,9 +279,15 @@ class Canvas(Gtk.Overlay):
         pair = {from_id, to_id}
         for edge in list(self.edges):
             if {edge["from"], edge["to"]} == pair:
+                if self.on_before_change is not None:
+                    self.on_before_change()
                 self.edges.remove(edge)
+                if self.selected_ink and self.selected_ink["type"] == "edge" and self.selected_ink["id"] == edge["id"]:
+                    self.selected_ink = None
                 self.edges_area.queue_draw()
                 return
+        if self.on_before_change is not None:
+            self.on_before_change()
         self.edges.append(
             {
                 "id": "edge-" + uuid.uuid4().hex[:8],
@@ -368,6 +388,7 @@ class Canvas(Gtk.Overlay):
         if self._press_mode is not None:
             return
         if bool(gesture.get_current_event_state() & Gdk.ModifierType.SHIFT_MASK):
+            self.set_cursor(Gdk.Cursor.new_from_name("grabbing"))
             self._press_start_x = x
             self._press_start_y = y
             self._press_mode = "pan"
@@ -393,6 +414,7 @@ class Canvas(Gtk.Overlay):
         self._press_start_x = x
         self._press_start_y = y
         if item is None and self.pan_mode:
+            self.set_cursor(Gdk.Cursor.new_from_name("grabbing"))
             self._press_mode = "pan"
             self._pan_origin_x = self.origin_x
             self._pan_origin_y = self.origin_y
@@ -414,6 +436,7 @@ class Canvas(Gtk.Overlay):
             self.begin_connection(item, x, y)
         else:
             self._press_mode = "move"
+            self._move_recorded = False
             self._press_start_vx = item.vx
             self._press_start_vy = item.vy
         gesture.set_state(Gtk.EventSequenceState.CLAIMED)
@@ -435,6 +458,8 @@ class Canvas(Gtk.Overlay):
         pin_button = Gtk.Button(label="Defixează nota" if item.pinned else "Fixează nota")
 
         def on_pin(button):
+            if self.on_before_change is not None:
+                self.on_before_change()
             item.set_pinned(not item.pinned)
             popover.popdown()
             self._context_popover = None
@@ -475,10 +500,18 @@ class Canvas(Gtk.Overlay):
 
     def _on_motion(self, controller, x, y):
         if self._press_mode is None:
+            ink = self._ink_at(x, y)
+            if ink != self.hover_ink:
+                self.hover_ink = ink
+                self.edges_area.queue_draw()
             return
         dx = x - self._press_start_x
         dy = y - self._press_start_y
         if self._press_mode == "move" and self._press_item is not None:
+            if not self._move_recorded and (dx != 0 or dy != 0):
+                if self.on_before_change is not None:
+                    self.on_before_change()
+                self._move_recorded = True
             self._press_item.vx = round(self._press_start_vx + dx)
             self._press_item.vy = round(self._press_start_vy + dy)
             self.move_item(self._press_item)
@@ -494,6 +527,8 @@ class Canvas(Gtk.Overlay):
             if self.current_stroke is None:
                 if abs(dx) < 3 and abs(dy) < 3:
                     return
+                if self.on_before_change is not None:
+                    self.on_before_change()
                 self.current_stroke = {
                     "id": "stroke-" + uuid.uuid4().hex[:8],
                     "color": self.stroke_hex,
@@ -514,6 +549,11 @@ class Canvas(Gtk.Overlay):
             self.edges_area.queue_draw()
         self._press_mode = None
         self._press_item = None
+        self._move_recorded = False
+        if self.pan_mode:
+            self.set_cursor(Gdk.Cursor.new_from_name("grab"))
+        else:
+            self.set_cursor(None)
 
     def begin_connection(self, item, x, y):
         self.pending_from = item.item_id
@@ -625,9 +665,11 @@ class Canvas(Gtk.Overlay):
             if source is None or target is None:
                 continue
             (sx, sy), (tx, ty) = self._edge_endpoints(source, target)
-            if self.selected_ink and self.selected_ink["type"] == "edge" and self.selected_ink["id"] == edge["id"]:
+            selected = self.selected_ink and self.selected_ink["type"] == "edge" and self.selected_ink["id"] == edge["id"]
+            hovered = self.hover_ink and self.hover_ink["type"] == "edge" and self.hover_ink["id"] == edge["id"]
+            if selected or hovered:
                 cr.set_line_width(self._item_width(edge, EDGE_WIDTHS[1]) + 6)
-                cr.set_source_rgba(0.21, 0.52, 0.89, 0.25)
+                cr.set_source_rgba(0.21, 0.52, 0.89, 0.25 if selected else 0.14)
                 cr.move_to(sx, sy)
                 cr.line_to(tx, ty)
                 cr.stroke()
@@ -649,9 +691,11 @@ class Canvas(Gtk.Overlay):
                 cr.stroke()
                 cr.set_dash([], 0)
         for stroke in self.strokes:
-            if self.selected_ink and self.selected_ink["type"] == "stroke" and self.selected_ink["id"] == stroke["id"]:
+            selected = self.selected_ink and self.selected_ink["type"] == "stroke" and self.selected_ink["id"] == stroke["id"]
+            hovered = self.hover_ink and self.hover_ink["type"] == "stroke" and self.hover_ink["id"] == stroke["id"]
+            if selected or hovered:
                 cr.set_line_width(self._item_width(stroke, STROKE_WIDTHS[1]) + 6)
-                cr.set_source_rgba(0.21, 0.52, 0.89, 0.25)
+                cr.set_source_rgba(0.21, 0.52, 0.89, 0.25 if selected else 0.14)
                 self._draw_stroke(cr, stroke["points"])
             cr.set_line_width(self._item_width(stroke, STROKE_WIDTHS[1]))
             self._set_ink_color(cr, self._item_color(stroke), 0.9)

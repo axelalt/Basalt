@@ -89,6 +89,26 @@ class NoteCard(Gtk.Box):
         self.attachments_box.set_visible(False)
         self.append(self.attachments_box)
 
+        self._loading = False
+        self._last_title = self.title_entry.get_text()
+        self._last_body = self.get_body()
+        self.title_entry.connect("changed", self._on_text_changed)
+        self.text_view.get_buffer().connect("changed", self._on_text_changed)
+
+    def _on_text_changed(self, *args):
+        if self._loading or self.window is None:
+            return
+        before = {
+            "id": self.item_id,
+            "title": self._last_title,
+            "body": self._last_body,
+        }
+        self._last_title = self.title_entry.get_text()
+        self._last_body = self.get_body()
+        record_undo = getattr(self.window, "record_undo", None)
+        if record_undo is not None:
+            record_undo(note_before=before)
+
     def set_attachments(self, attachments):
         self.attachments = list(attachments)
         child = self.attachments_box.get_first_child()
@@ -199,6 +219,10 @@ class NoteCard(Gtk.Box):
 
         def on_response(d, response_id):
             if response_id in (Gtk.ResponseType.OK, Gtk.ResponseType.ACCEPT):
+                if self.window is not None:
+                    record_undo = getattr(self.window, "record_undo", None)
+                    if record_undo is not None:
+                        record_undo()
                 self.set_color(d.get_rgba())
             d.destroy()
             self._color_dialog = None

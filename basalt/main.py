@@ -1,3 +1,4 @@
+import copy
 import json
 import os
 import re
@@ -122,6 +123,11 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.working_folder = None
         self.file_browser_visible = False
         self.current_note_id = None
+        self._dirty = False
+        self._loading = False
+        self._restoring = False
+        self._undo_stack = []
+        self._redo_stack = []
 
         layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.set_content(layout)
@@ -153,6 +159,10 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.home_button = Gtk.Button(label="Acasă")
         self.home_button.set_tooltip_text("Deschide folderul principal Basalt")
         self.home_button.connect("clicked", lambda *_: self.show_canvas_files())
+        self.close_note_button = Gtk.Button(label="Închide nota")
+        self.close_note_button.set_tooltip_text("Închide nota deschisă (Escape)")
+        self.close_note_button.set_visible(False)
+        self.close_note_button.connect("clicked", lambda *_: self.close_note())
         self.background_button = Gtk.Button(label="Fundal")
         self.background_button.set_tooltip_text("Fundal canvas")
         self.background_button.connect("clicked", self._on_background_clicked)
@@ -162,6 +172,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         header.pack_end(save_button)
         header.pack_end(open_button)
         header.pack_end(self.home_button)
+        header.pack_end(self.close_note_button)
         header.pack_end(add_file_button)
         header.pack_end(add_note_button)
         header.pack_end(new_canvas_button)
@@ -199,6 +210,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.canvas = Canvas()
         self.canvas.on_select = self._on_canvas_note_selected
         self.canvas.on_note_pinned = self._on_note_pinned
+        self.canvas.on_before_change = self.record_undo
         self.canvas_scroll = Gtk.ScrolledWindow()
         self.canvas_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.NEVER)
         self.canvas_scroll.set_propagate_natural_width(False)
@@ -260,34 +272,258 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.status_label.set_ellipsize(Pango.EllipsizeMode.END)
         self.status_label.set_max_width_chars(60)
         bottom.append(self.status_label)
+        self.dirty_label = Gtk.Label(label="● Nesalvat")
+        self.dirty_label.set_visible(False)
+        self.dirty_label.add_css_class("dirty-label")
+        bottom.append(self.dirty_label)
+        self.undo_button = Gtk.Button(label="↶")
+        self.undo_button.set_tooltip_text("Anulează (Ctrl+Z)")
+        self.undo_button.add_css_class("flat")
+        self.undo_button.connect("clicked", lambda *_: self.undo())
+        bottom.append(self.undo_button)
+        self.redo_button = Gtk.Button(label="↷")
+        self.redo_button.set_tooltip_text("Refă (Ctrl+Shift+Z)")
+        self.redo_button.add_css_class("flat")
+        self.redo_button.connect("clicked", lambda *_: self.redo())
+        bottom.append(self.redo_button)
         self.stroke_color_button = Gtk.Button(label="Desen ●")
         self.stroke_color_button.set_tooltip_text("Culoarea desenului")
         self.stroke_color_button.add_css_class("flat")
         self.stroke_color_button.connect("clicked", self._on_stroke_color_clicked)
-        bottom.append(self.stroke_color_button)
         self.edge_color_button = Gtk.Button(label="Legătură ●")
         self.edge_color_button.set_tooltip_text("Culoarea legăturilor")
         self.edge_color_button.add_css_class("flat")
         self.edge_color_button.connect("clicked", self._on_edge_color_clicked)
-        bottom.append(self.edge_color_button)
         self.stroke_width_button = Gtk.Button(label="Desen: Medie")
         self.stroke_width_button.set_tooltip_text(
             "Ciclează grosimea desenului: Subțire, Medie, Groasă"
         )
         self.stroke_width_button.add_css_class("flat")
         self.stroke_width_button.connect("clicked", self._on_stroke_width_clicked)
-        bottom.append(self.stroke_width_button)
         self.edge_width_button = Gtk.Button(label="Legătură: Medie")
         self.edge_width_button.set_tooltip_text(
             "Ciclează grosimea legăturilor: Subțire, Medie, Groasă"
         )
         self.edge_width_button.add_css_class("flat")
         self.edge_width_button.connect("clicked", self._on_edge_width_clicked)
-        bottom.append(self.edge_width_button)
+        self.draw_menu_button = self._make_ink_menu(
+            "Desen", self.stroke_color_button, self.stroke_width_button
+        )
+        self.edge_menu_button = self._make_ink_menu(
+            "Legătură", self.edge_color_button, self.edge_width_button
+        )
+        bottom.append(self.draw_menu_button)
+        bottom.append(self.edge_menu_button)
         layout.append(bottom)
+
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self._on_key_pressed)
+        self.add_controller(keys)
 
         load_css()
         self.refresh_sidebar()
+
+    def _make_ink_menu(self, label, color_button, width_button):
+        menu = Gtk.MenuButton(label=label)
+        menu.set_tooltip_text(f"Culoare și grosime: {label.lower()}")
+        popover = Gtk.Popover()
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.set_margin_top(6)
+        box.set_margin_bottom(6)
+        box.set_margin_start(6)
+        box.set_margin_end(6)
+        color_button.set_hexpand(True)
+        width_button.set_hexpand(True)
+        box.append(color_button)
+        box.append(width_button)
+        popover.set_child(box)
+        menu.set_popover(popover)
+        return menu
+
+    def _set_dirty(self, dirty):
+        self._dirty = dirty
+        self.dirty_label.set_visible(dirty)
+
+    def _snapshot(self):
+        notes = []
+        files = []
+        for item in self.canvas.items.values():
+            if isinstance(item, NoteCard):
+                notes.append(
+                    {
+                        "id": item.item_id,
+                        "x": item.vx,
+                        "y": item.vy,
+                        "title": item.title_entry.get_text(),
+                        "body": item.get_body(),
+                        "color": item.color,
+                        "attachments": copy.deepcopy(item.attachments),
+                        "pinned": item.pinned,
+                    }
+                )
+            else:
+                files.append(
+                    {
+                        "id": item.item_id,
+                        "file": item.file_name,
+                        "kind": item.kind,
+                        "x": item.vx,
+                        "y": item.vy,
+                    }
+                )
+        selected = self.canvas.selected_item
+        opened_note_id = None
+        if isinstance(selected, NoteCard) and hasattr(selected, "_normal_size_request"):
+            opened_note_id = selected.item_id
+        return {
+            "notes": notes,
+            "files": files,
+            "edges": copy.deepcopy(self.canvas.edges),
+            "strokes": copy.deepcopy(self.canvas.strokes),
+            "background": self.canvas.background_hex,
+            "stroke_color": self.canvas.stroke_hex,
+            "edge_color": self.canvas.edge_hex,
+            "stroke_width_index": self.canvas.stroke_width_index,
+            "edge_width_index": self.canvas.edge_width_index,
+            "origin_x": self.canvas.origin_x,
+            "origin_y": self.canvas.origin_y,
+            "current_note_id": self.current_note_id,
+            "opened_note_id": opened_note_id,
+        }
+
+    def record_undo(self, note_before=None):
+        if self._loading or self._restoring:
+            return
+        snapshot = self._snapshot()
+        if note_before is not None:
+            for note in snapshot["notes"]:
+                if note["id"] == note_before["id"]:
+                    note["title"] = note_before.get("title", note["title"])
+                    note["body"] = note_before.get("body", note["body"])
+                    break
+        self._undo_stack.append(snapshot)
+        if len(self._undo_stack) > 100:
+            self._undo_stack.pop(0)
+        self._redo_stack.clear()
+        self._set_dirty(True)
+
+    def _restore_snapshot(self, snapshot):
+        self._restoring = True
+        try:
+            self._load_data(snapshot)
+            self.canvas.origin_x = snapshot.get("origin_x", 0)
+            self.canvas.origin_y = snapshot.get("origin_y", 0)
+            for item in self.canvas.items.values():
+                self.canvas.move_item(item)
+            self.current_note_id = snapshot.get("current_note_id")
+            opened_note_id = snapshot.get("opened_note_id")
+            if opened_note_id is not None:
+                item = self.canvas.items.get(opened_note_id)
+                if item is not None:
+                    self.canvas.open_item(item)
+            self.refresh_sidebar()
+        finally:
+            self._restoring = False
+        self._set_dirty(True)
+        self.status_label.set_label("Modificare anulată/refăcută — apasă Salvează.")
+
+    def undo(self):
+        if not self._undo_stack:
+            self.status_label.set_label("Nu există modificări de anulat.")
+            return
+        current = self._snapshot()
+        previous = self._undo_stack.pop()
+        self._redo_stack.append(current)
+        self._restore_snapshot(previous)
+
+    def redo(self):
+        if not self._redo_stack:
+            self.status_label.set_label("Nu există modificări de refăcut.")
+            return
+        current = self._snapshot()
+        following = self._redo_stack.pop()
+        self._undo_stack.append(current)
+        self._restore_snapshot(following)
+
+    def _reset_history(self):
+        self._undo_stack.clear()
+        self._redo_stack.clear()
+        self._set_dirty(False)
+
+    def _auto_save_before_navigation(self):
+        if self._loading or self._restoring:
+            return
+        if self._dirty or self._has_content():
+            if self.storage is None:
+                self.ensure_storage()
+            self.save()
+
+    def close_note(self):
+        if self.canvas._context_popover is not None:
+            self.canvas._context_popover.popdown()
+            self.canvas._context_popover = None
+        self.canvas.selected_ink = None
+        self.canvas.edges_area.queue_draw()
+        self.canvas.select_item(None)
+        self.current_note_id = None
+        self.close_note_button.set_visible(False)
+        self.refresh_sidebar()
+
+    def _delete_selected_ink(self):
+        ink = self.canvas.selected_ink
+        if ink is None:
+            return False
+        self.record_undo()
+        if ink["type"] == "edge":
+            self.canvas.edges = [
+                edge for edge in self.canvas.edges if edge["id"] != ink["id"]
+            ]
+        else:
+            self.canvas.strokes = [
+                stroke for stroke in self.canvas.strokes if stroke["id"] != ink["id"]
+            ]
+        self.canvas.selected_ink = None
+        self.canvas.hover_ink = None
+        self.canvas.edges_area.queue_draw()
+        self.status_label.set_label("Desen sau legătură ștearsă.")
+        return True
+
+    def _on_key_pressed(self, controller, keyval, keycode, state):
+        control = bool(state & Gdk.ModifierType.CONTROL_MASK)
+        shift = bool(state & Gdk.ModifierType.SHIFT_MASK)
+        if control and keyval in (Gdk.KEY_n, Gdk.KEY_N):
+            self.add_note()
+            return True
+        if control and keyval in (Gdk.KEY_s, Gdk.KEY_S):
+            self.save()
+            return True
+        if control and keyval in (Gdk.KEY_z, Gdk.KEY_Z):
+            if shift:
+                self.redo()
+            else:
+                self.undo()
+            return True
+        focus = self.get_focus()
+        editing = isinstance(focus, (Gtk.Entry, Gtk.TextView))
+        if keyval == Gdk.KEY_Escape and not editing:
+            if self.canvas._context_popover is not None:
+                self.canvas._context_popover.popdown()
+                self.canvas._context_popover = None
+                return True
+            if self.canvas.selected_ink is not None:
+                self.canvas.selected_ink = None
+                self.canvas.edges_area.queue_draw()
+                return True
+            if self.canvas.selected_item is not None:
+                self.close_note()
+                return True
+        if keyval == Gdk.KEY_Delete and not editing:
+            if self._delete_selected_ink():
+                return True
+            if self.canvas.selected_item is not None:
+                self.delete_note(self.canvas.selected_item)
+                return True
+        return False
 
     def register_canvas(self, path):
         base = default_project_folder()
@@ -346,6 +582,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.sidebar_list.append(button)
 
     def show_canvas_files(self):
+        self._auto_save_before_navigation()
         self.file_browser_visible = True
         self.refresh_file_browser()
         self.main_stack.set_visible_child_name("files")
@@ -600,6 +837,7 @@ class BasaltWindow(Adw.ApplicationWindow):
 
     def add_note(self, item=None):
         if item is None:
+            self.record_undo()
             x, y = self._next_position()
             item = {
                 "id": "note-" + uuid.uuid4().hex[:8],
@@ -615,7 +853,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.canvas.add_item(note, item["x"], item["y"])
 
     def new_canvas(self, base_folder=None):
-        if self.canvas.items or self.canvas.strokes or self.canvas.edges:
+        if self._dirty or self.canvas.items or self.canvas.strokes or self.canvas.edges:
             if self.storage is None:
                 self.ensure_storage()
             self.save()
@@ -630,27 +868,34 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.file_browser_visible = False
         self.canvas.clear()
         self._load_data(self.storage.load())
+        self._reset_history()
         self.main_stack.set_visible_child_name("canvas")
         self.subtitle.set_subtitle(str(archive))
         self.status_label.set_label(f"Canvas nou: {archive}")
         self.refresh_sidebar()
 
     def _on_canvas_note_selected(self, item):
-        if isinstance(item, NoteCard):
-            self.current_note_id = item.item_id
-            self.refresh_sidebar()
+        self.current_note_id = item.item_id if isinstance(item, NoteCard) else None
+        self.close_note_button.set_visible(isinstance(item, NoteCard))
+        self.refresh_sidebar()
 
     def _on_note_pinned(self, item):
         state = "fixată" if item.pinned else "defixată"
         self.status_label.set_label(f"Nota {state} — apasă Salvează pentru a păstra.")
 
     def delete_note(self, note):
+        if note.item_id not in self.canvas.items:
+            return
+        self.record_undo()
         self.canvas.delete_item(note)
         if note.item_id == self.current_note_id:
             self.current_note_id = None
-        if self.storage is not None:
+        self.close_note_button.set_visible(isinstance(self.canvas.selected_item, NoteCard))
+        if isinstance(note, NoteCard) and self.storage is not None:
             self.storage.delete_note(note.item_id)
-        self.status_label.set_label("Notă ștearsă")
+        self.status_label.set_label(
+            "Notă ștearsă" if isinstance(note, NoteCard) else "Fișier șters de pe canvas"
+        )
         self.refresh_sidebar()
 
     def add_files(self):
@@ -667,6 +912,7 @@ class BasaltWindow(Adw.ApplicationWindow):
                 return
             if files is None:
                 return
+            self.record_undo()
             x, y = self._next_position()
             count = 0
             for gfile in files:
@@ -723,6 +969,7 @@ class BasaltWindow(Adw.ApplicationWindow):
             self.status_label.set_label("Drop nesuportat: nu am găsit fișiere locale.")
             return False
         self.ensure_storage()
+        self.record_undo()
         target = self.canvas.get_item_at(x, y)
         if isinstance(target, NoteCard):
             for path in paths:
@@ -770,6 +1017,7 @@ class BasaltWindow(Adw.ApplicationWindow):
 
         def on_response(d, response_id):
             if response_id in (Gtk.ResponseType.OK, Gtk.ResponseType.ACCEPT):
+                self.record_undo()
                 self.canvas.set_background(d.get_rgba())
                 self.status_label.set_label(
                     "Fundal schimbat — apasă Salvează pentru a păstra."
@@ -805,6 +1053,7 @@ class BasaltWindow(Adw.ApplicationWindow):
 
         def on_response(d, response_id):
             if response_id in (Gtk.ResponseType.OK, Gtk.ResponseType.ACCEPT):
+                self.record_undo()
                 setter(d.get_rgba())
                 self.status_label.set_label(message + " — apasă Salvează pentru a păstra.")
             d.destroy()
@@ -815,12 +1064,14 @@ class BasaltWindow(Adw.ApplicationWindow):
 
     def _on_stroke_width_clicked(self, button):
         index = (self.canvas.stroke_width_index + 1) % len(WIDTH_LABELS)
+        self.record_undo()
         self.canvas.set_stroke_width_index(index)
         self._update_width_buttons()
         self.status_label.set_label(f"Grosimea desenului: {WIDTH_LABELS[index]}")
 
     def _on_edge_width_clicked(self, button):
         index = (self.canvas.edge_width_index + 1) % len(WIDTH_LABELS)
+        self.record_undo()
         self.canvas.set_edge_width_index(index)
         self._update_width_buttons()
         self.status_label.set_label(f"Grosimea legăturilor: {WIDTH_LABELS[index]}")
@@ -869,6 +1120,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         dialog.open(self, None, done)
 
     def _load_data(self, data):
+        self._loading = True
         self.canvas.clear()
         for item in data["notes"]:
             self.add_note(item)
@@ -889,6 +1141,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.canvas.set_edge_width_index(data.get("edge_width_index", 1))
         self._update_width_buttons()
         self.canvas.edges_area.queue_draw()
+        self._loading = False
 
     def _current_location(self):
         if self.current_archive is not None:
@@ -903,6 +1156,7 @@ class BasaltWindow(Adw.ApplicationWindow):
     def _open_loaded(self, path, note_id):
         self.file_browser_visible = False
         self._load_data(self.storage.load())
+        self._reset_history()
         self.main_stack.set_visible_child_name("canvas")
         self.subtitle.set_subtitle(str(path))
         self.status_label.set_label(
@@ -918,7 +1172,7 @@ class BasaltWindow(Adw.ApplicationWindow):
 
     def open_folder(self, path, note_id=None):
         path = Path(path)
-        if self._current_location() != path and self._has_content():
+        if self._current_location() != path and (self._dirty or self._has_content()):
             if self.storage is None:
                 self.ensure_storage()
             self.save()
@@ -930,7 +1184,7 @@ class BasaltWindow(Adw.ApplicationWindow):
 
     def open_archive_file(self, path, note_id=None):
         path = Path(path)
-        if self._current_location() != path and self._has_content():
+        if self._current_location() != path and (self._dirty or self._has_content()):
             if self.storage is None:
                 self.ensure_storage()
             self.save()
@@ -959,7 +1213,11 @@ class BasaltWindow(Adw.ApplicationWindow):
                 if re.fullmatch(r"Notă nouă", title, flags=re.IGNORECASE):
                     auto_counter += 1
                     title = f"Notă nouă {auto_counter}"
+                    item._loading = True
                     item.title_entry.set_text(title)
+                    item._loading = False
+                    item._last_title = title
+                    item._last_body = item.get_body()
                 elif not title:
                     title = "Fără titlu"
                 notes.append(
@@ -997,6 +1255,11 @@ class BasaltWindow(Adw.ApplicationWindow):
         )
         if self.current_archive is not None:
             create_archive(self.current_archive, self.storage.folder)
+        for item in self.canvas.items.values():
+            if isinstance(item, NoteCard):
+                item._last_title = item.title_entry.get_text()
+                item._last_body = item.get_body()
+        self._set_dirty(False)
         target = self.current_archive or self.storage.folder
         self.status_label.set_label(
             f"Salvat în {target} — {len(self.canvas.items)} elemente"
