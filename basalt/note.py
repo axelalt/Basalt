@@ -3,7 +3,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 
-from gi.repository import Gdk, GLib, Gtk
+from gi.repository import Gdk, Gtk
 
 from .color import hex_to_rgba, rgba_to_hex
 
@@ -70,19 +70,20 @@ class NoteCard(Gtk.Box):
         self._css_provider.load_from_data(css.encode())
 
     def _on_color_clicked(self, button):
-        dialog = Gtk.ColorDialog(title="Culoarea notei")
+        dialog = Gtk.ColorChooserDialog.new("Culoarea notei", self.get_root())
         dialog.set_modal(True)
+        if self.color_rgba is not None:
+            dialog.set_property("rgba", self.color_rgba)
+        self._color_dialog = dialog
 
-        def done(fdialog, result):
-            try:
-                rgba = fdialog.choose_rgba_finish(result)
-            except GLib.Error:
-                return
-            if rgba is None:
-                return
-            self.set_color(rgba)
+        def on_response(d, response_id):
+            if response_id in (Gtk.ResponseType.OK, Gtk.ResponseType.ACCEPT):
+                self.set_color(d.get_rgba())
+            d.destroy()
+            self._color_dialog = None
 
-        dialog.choose_rgba(self.get_root(), self.color_rgba, None, done)
+        dialog.connect("response", on_response)
+        dialog.present()
 
     def get_body(self):
         buf = self.text_view.get_buffer()

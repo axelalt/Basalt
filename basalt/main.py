@@ -213,22 +213,23 @@ class BasaltWindow(Adw.ApplicationWindow):
         return True
 
     def _on_background_clicked(self, button):
-        dialog = Gtk.ColorDialog(title="Fundal canvas")
+        dialog = Gtk.ColorChooserDialog.new("Fundal canvas", self)
         dialog.set_modal(True)
+        if self.canvas.background_rgba is not None:
+            dialog.set_property("rgba", self.canvas.background_rgba)
+        self._color_dialog = dialog
 
-        def done(fdialog, result):
-            try:
-                rgba = fdialog.choose_rgba_finish(result)
-            except GLib.Error:
-                return
-            if rgba is None:
-                return
-            self.canvas.set_background(rgba)
-            self.status_label.set_label(
-                "Fundal schimbat — apasă Salvează pentru a păstra."
-            )
+        def on_response(d, response_id):
+            if response_id in (Gtk.ResponseType.OK, Gtk.ResponseType.ACCEPT):
+                self.canvas.set_background(d.get_rgba())
+                self.status_label.set_label(
+                    "Fundal schimbat — apasă Salvează pentru a păstra."
+                )
+            d.destroy()
+            self._color_dialog = None
 
-        dialog.choose_rgba(self, self.canvas.background_rgba, None, done)
+        dialog.connect("response", on_response)
+        dialog.present()
 
     def _on_connect_toggled(self, button):
         active = button.get_active()
