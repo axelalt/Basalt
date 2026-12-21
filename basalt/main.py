@@ -8,7 +8,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
 
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk
 
 try:
     import cairo  # noqa: F401
@@ -205,6 +205,8 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.canvas.add_item(card, x, y)
 
     def _on_drop_files(self, target, value, x, y):
+        if isinstance(value, GObject.Value):
+            value = value.get_value()
         paths = []
         if isinstance(value, Gdk.FileList):
             model = value.get_files()
@@ -229,6 +231,7 @@ class BasaltWindow(Adw.ApplicationWindow):
             except TypeError:
                 pass
         if not paths:
+            print("Basalt drop unsupported value:", type(value), repr(value)[:200])
             self.status_label.set_label("Drop nesuportat: nu am găsit fișiere locale.")
             return False
         self.ensure_storage()
