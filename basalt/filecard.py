@@ -20,7 +20,6 @@ class FileCard(Gtk.Box):
         self.path = path
         self.kind = kind
         self.file_name = file_name
-        self._last_click_time = 0
         self.add_css_class("note-card")
         self.set_size_request(300, 240)
 
@@ -41,10 +40,6 @@ class FileCard(Gtk.Box):
             self.append(preview)
         else:
             self.append(self._icon_body(self._icon_name(file_name)))
-
-        click = Gtk.GestureClick()
-        click.connect("pressed", self._on_pressed)
-        self.add_controller(click)
 
     def _icon_name(self, file_name):
         mime, _ = mimetypes.guess_type(file_name)
@@ -85,14 +80,3 @@ class FileCard(Gtk.Box):
         image.set_halign(Gtk.Align.CENTER)
         box.append(image)
         return box
-
-    def _on_pressed(self, gesture, n_press, x, y):
-        if self.canvas is not None and self.canvas.connect_mode:
-            return
-        now = GLib.get_monotonic_time()
-        if now - self._last_click_time < 400000:
-            self._last_click_time = 0
-            uri = GLib.filename_to_uri(str(self.path))
-            Gtk.show_uri(self.get_root(), uri, Gdk.CURRENT_TIME)
-        else:
-            self._last_click_time = now

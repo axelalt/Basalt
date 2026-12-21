@@ -5,7 +5,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 
-from gi.repository import Gdk, Gtk
+from gi.repository import Gdk, GLib, Gtk
 
 from .color import rgba_to_hex
 
@@ -27,12 +27,14 @@ class Canvas(Gtk.Fixed):
         self.pending_from = None
         self.pending_x = 0.0
         self.pending_y = 0.0
-        self._drag_mode = None
-        self._drag_item = None
-        self._drag_start_x = 0.0
-        self._drag_start_y = 0.0
-        self._drag_start_vx = 0.0
-        self._drag_start_vy = 0.0
+        self._connect_start_x = 0.0
+        self._connect_start_y = 0.0
+        self._press_mode = None
+        self._press_item = None
+        self._press_start_x = 0.0
+        self._press_start_y = 0.0
+        self._press_start_vx = 0.0
+        self._press_start_vy = 0.0
         self._pan_origin_x = 0.0
         self._pan_origin_y = 0.0
 
@@ -56,12 +58,17 @@ class Canvas(Gtk.Fixed):
         scroll.connect("scroll", self._on_scroll)
         self.add_controller(scroll)
 
-        drag = Gtk.GestureDrag()
-        drag.set_propagation_phase(Gtk.PropagationPhase.BUBBLE)
-        drag.connect("drag-begin", self._on_drag_begin)
-        drag.connect("drag-update", self._on_drag_update)
-        drag.connect("drag-end", self._on_drag_end)
-        self.add_controller(drag)
+        click = Gtk.GestureClick()
+        click.set_button(Gdk.BUTTON_PRIMARY)
+        click.set_propagation_phase(Gtk.PropagationPhase.BUBBLE)
+        click.connect("pressed", self._on_press)
+        click.connect("released", self._on_release)
+        self.add_controller(click)
+
+        motion = Gtk.EventControllerMotion()
+        motion.set_propagation_phase(Gtk.PropagationPhase.BUBBLE)
+        motion.connect("motion", self._on_motion)
+        self.add_controller(motion)
 
     def add_item(self, item, vx, vy):
         item.canvas = self
@@ -79,8 +86,8 @@ class Canvas(Gtk.Fixed):
         self.strokes.clear()
         self.current_stroke = None
         self.pending_from = None
-        self._drag_mode = None
-        self._drag_item = None
+        self._press_mode = None
+        self._press_item = None
         self.origin_x = 0.0
         self.origin_y = 0.0
         self.edges_area.queue_draw()
@@ -122,6 +129,16 @@ class Canvas(Gtk.Fixed):
                 return item
         return None
 
+    def _interactive_at(self, item, x, y):
+        if not hasattr(item, "title_entry"):
+            return False
+        rx = x - (item.vx - self.origin_x)
+        ry = y - (item.vy - self.origin_y)
+        header_height = item.header.get_height() or 40
+        if ry <= header_height:
+            return rx > 40
+        return True
+
     def _sync_edges_area(self, widget, frame_clock):
         w = self.get_width()
         h = self.get_height()
@@ -153,59 +170,64 @@ class Canvas(Gtk.Fixed):
             self.move_item(item)
         self.edges_area.queue_draw()
 
-    def _on_drag_begin(self, gesture, x, y):
-        if self._drag_mode is not None:
+    def _on_press(self, gesture, n_press, x, y):
+        if self._press_mode is not None:
             return
         item = self.get_item_at(x, y)
+        if item is not None and getattr(item, "path", None) and n_press >= 2:
+            uri = GLib.filename_to_uri(str(item.path))
+            Gtk.show_uri(self.get_root(), uri, Gdk.CURRENT_TIME)
+            return
+        if item is not None and self._interactive_at(item, x, y):
+            return
+        self._press_start_x = x
+        self._press_start_y = y
+        if item is None:
+            self._press_mode = "draw"
+            return
+        self._press_item = item
         if self.connect_mode:
-            if item is not None:
-                self._drag_mode = "connect"
-                self._drag_item = item
-                self.begin_connection(item, x, y)
-                gesture.set_state(Gtk.EventSequenceState.CLAIMED)
-            return
-        if item is not None:
-            header_height = item.header.get_height() or 40
-            if y <= item.vy - self.origin_y + header_height:
-                self._drag_mode = "move"
-                self._drag_item = item
-                self._drag_start_vx = item.vx
-                self._drag_start_vy = item.vy
-                gesture.set_state(Gtk.EventSequenceState.CLAIMED)
-            return
-        self._drag_mode = "draw"
-        self._drag_start_x = x
-        self._drag_start_y = y
-        self.current_stroke = {
-            "id": "stroke-" + uuid.uuid4().hex[:8],
-            "points": [[x + self.origin_x, y + self.origin_y]],
-        }
-        self.edges_area.queue_draw()
+            self._press_mode = "connect"
+            self.begin_connection(item, x, y)
+        else:
+            self._press_mode = "move"
+            self._press_start_vx = item.vx
+            self._press_start_vy = item.vy
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
 
-    def _on_drag_update(self, gesture, dx, dy):
-        if self._drag_mode == "move" and self._drag_item is not None:
-            self._drag_item.vx = round(self._drag_start_vx + dx)
-            self._drag_item.vy = round(self._drag_start_vy + dy)
-            self.move_item(self._drag_item)
-        elif self._drag_mode == "connect":
+    def _on_motion(self, controller, x, y):
+        if self._press_mode is None:
+            return
+        dx = x - self._press_start_x
+        dy = y - self._press_start_y
+        if self._press_mode == "move" and self._press_item is not None:
+            self._press_item.vx = round(self._press_start_vx + dx)
+            self._press_item.vy = round(self._press_start_vy + dy)
+            self.move_item(self._press_item)
+        elif self._press_mode == "connect":
             self.update_connection(dx, dy)
-        elif self._drag_mode == "draw" and self.current_stroke is not None:
-            x = self._drag_start_x + dx
-            y = self._drag_start_y + dy
-            self.current_stroke["points"].append(
-                [x + self.origin_x, y + self.origin_y]
-            )
+        elif self._press_mode == "draw":
+            if self.current_stroke is None:
+                if abs(dx) < 3 and abs(dy) < 3:
+                    return
+                self.current_stroke = {
+                    "id": "stroke-" + uuid.uuid4().hex[:8],
+                    "points": [
+                        [self._press_start_x + self.origin_x, self._press_start_y + self.origin_y]
+                    ],
+                }
+            self.current_stroke["points"].append([x + self.origin_x, y + self.origin_y])
             self.edges_area.queue_draw()
 
-    def _on_drag_end(self, gesture, velocity_x, velocity_y):
-        if self._drag_mode == "connect":
+    def _on_release(self, gesture, n_press, x, y):
+        if self._press_mode == "connect":
             self.end_connection()
-        elif self._drag_mode == "draw" and self.current_stroke is not None:
+        elif self._press_mode == "draw" and self.current_stroke is not None:
             self.strokes.append(self.current_stroke)
             self.current_stroke = None
             self.edges_area.queue_draw()
-        self._drag_mode = None
-        self._drag_item = None
+        self._press_mode = None
+        self._press_item = None
 
     def begin_connection(self, item, x, y):
         self.pending_from = item.item_id
