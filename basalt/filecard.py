@@ -116,7 +116,7 @@ class FileCard(Gtk.Box):
             self._last_click_time = now
 
     def _on_header_drag_begin(self, gesture, x, y):
-        if self.canvas is None or self.canvas.connect_mode:
+        if self.canvas is None or self.canvas.connect_mode or self._moving:
             return
         self._drag_start_vx = self.vx
         self._drag_start_vy = self.vy
@@ -126,15 +126,15 @@ class FileCard(Gtk.Box):
     def _on_header_drag(self, gesture, dx, dy):
         if not self._moving or self.canvas is None:
             return
-        self.vx = self._drag_start_vx + dx
-        self.vy = self._drag_start_vy + dy
+        self.vx = round(self._drag_start_vx + dx)
+        self.vy = round(self._drag_start_vy + dy)
         self.canvas.move_item(self)
 
     def _on_header_drag_end(self, gesture, velocity_x, velocity_y):
         self._moving = False
 
     def _on_card_drag_begin(self, gesture, x, y):
-        if self.canvas is None or not self.canvas.connect_mode:
+        if self.canvas is None or not self.canvas.connect_mode or self._connecting:
             return
         self._connecting = True
         self.canvas.begin_connection(self, x, y)
