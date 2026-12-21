@@ -23,7 +23,6 @@ class Canvas(Gtk.Overlay):
         self.items_area.set_hexpand(True)
         self.items_area.set_vexpand(True)
         self.items_area.set_size_request(0, 0)
-        self.set_child(self.items_area)
         self.origin_x = 0.0
         self.origin_y = 0.0
         self.items = {}
@@ -63,7 +62,8 @@ class Canvas(Gtk.Overlay):
         self.edges_area.set_hexpand(True)
         self.edges_area.set_vexpand(True)
         self.edges_area.set_draw_func(self._draw_overlay)
-        self.add_overlay(self.edges_area)
+        self.set_child(self.edges_area)
+        self.add_overlay(self.items_area)
 
         pan = Gtk.GestureDrag()
         pan.set_button(Gdk.BUTTON_MIDDLE)
