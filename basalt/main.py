@@ -96,7 +96,17 @@ class BasaltWindow(Adw.ApplicationWindow):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.set_title("Basalt")
-        self.set_default_size(1100, 720)
+        default_width, default_height = 1100, 720
+        display = Gdk.Display.get_default()
+        if display is not None:
+            monitors = display.get_monitors()
+            monitor = monitors.get_item(0) if monitors.get_n_items() > 0 else None
+            if monitor is not None:
+                geometry = monitor.get_geometry()
+                if geometry.width > 0 and geometry.height > 0:
+                    default_width = min(default_width, geometry.width)
+                    default_height = min(default_height, geometry.height)
+        self.set_default_size(default_width, default_height)
         self.set_resizable(True)
         self.storage = None
         self.current_note_id = None
@@ -147,6 +157,8 @@ class BasaltWindow(Adw.ApplicationWindow):
 
         content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         content.set_hexpand(True)
+        content.set_vexpand(True)
+        self.content = content
         self.sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.sidebar.set_size_request(240, -1)
         self.sidebar.set_hexpand(False)
@@ -173,7 +185,18 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.canvas = Canvas()
         self.canvas.on_select = self._on_canvas_note_selected
         self.canvas.on_note_pinned = self._on_note_pinned
-        content.append(self.canvas)
+        self.canvas_scroll = Gtk.ScrolledWindow()
+        self.canvas_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.NEVER)
+        self.canvas_scroll.set_propagate_natural_width(False)
+        self.canvas_scroll.set_propagate_natural_height(False)
+        self.canvas_scroll.set_min_content_width(0)
+        self.canvas_scroll.set_min_content_height(0)
+        self.canvas_scroll.set_max_content_width(1100)
+        self.canvas_scroll.set_max_content_height(600)
+        self.canvas_scroll.set_hexpand(True)
+        self.canvas_scroll.set_vexpand(True)
+        self.canvas_scroll.set_child(self.canvas)
+        content.append(self.canvas_scroll)
         layout.append(content)
 
         drop = Gtk.DropTarget.new(

@@ -21,6 +21,7 @@ class NoteCard(Gtk.Box):
         self.color_rgba = None
         self.attachments = []
         self.pinned = False
+        self.background_css = ""
         self.add_css_class("note-card")
         self.add_css_class(f"note-{item_id}")
         self.set_size_request(300, 240)
@@ -154,6 +155,7 @@ class NoteCard(Gtk.Box):
             self.add_css_class("note-selected")
         else:
             self.remove_css_class("note-selected")
+        self._apply_background()
 
     def set_pinned(self, pinned):
         self.pinned = pinned
@@ -163,11 +165,42 @@ class NoteCard(Gtk.Box):
         else:
             self.remove_css_class("note-pinned")
 
+    def _apply_background(self):
+        if self.selected_label.get_visible():
+            if self.color_rgba is not None:
+                red = self.color_rgba.red
+                green = self.color_rgba.green
+                blue = self.color_rgba.blue
+                luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+                if luminance > 0.5:
+                    red *= 0.82
+                    green *= 0.82
+                    blue *= 0.82
+                else:
+                    red = min(1.0, red * 1.15 + 0.05)
+                    green = min(1.0, green * 1.15 + 0.05)
+                    blue = min(1.0, blue * 1.15 + 0.05)
+                shade = "#{:02x}{:02x}{:02x}".format(
+                    round(red * 255), round(green * 255), round(blue * 255)
+                )
+                self.background_css = (
+                    f".note-{self.item_id} {{ background-color: {shade}; }}"
+                )
+            else:
+                self.background_css = (
+                    f".note-{self.item_id} "
+                    "{ background-color: alpha(@accent_color, 0.35); }"
+                )
+        elif self.color_rgba is not None:
+            self.background_css = f".note-{self.item_id} {{ background-color: {self.color}; }}"
+        else:
+            self.background_css = ""
+        self._css_provider.load_from_data(self.background_css.encode())
+
     def set_color(self, rgba):
         self.color_rgba = rgba
         self.color = rgba_to_hex(rgba)
-        css = f".note-{self.item_id} {{ background-color: {self.color}; }}"
-        self._css_provider.load_from_data(css.encode())
+        self._apply_background()
 
     def _on_delete_clicked(self, button):
         if self.window is not None:
