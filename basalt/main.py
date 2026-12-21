@@ -1,3 +1,4 @@
+import os
 import sys
 import uuid
 from pathlib import Path
@@ -217,9 +218,14 @@ class BasaltWindow(Adw.ApplicationWindow):
         elif isinstance(value, str):
             for line in value.splitlines():
                 line = line.strip()
-                if not line or line.startswith("#"):
+                if not line or line.startswith("#") or line in ("copy", "cut", "link"):
                     continue
-                path = Gio.File.new_for_uri(line).get_path()
+                if line.startswith("file://"):
+                    path = Gio.File.new_for_uri(line).get_path()
+                elif os.path.isabs(line):
+                    path = line
+                else:
+                    path = Gio.File.new_for_uri(line).get_path()
                 if path:
                     paths.append(path)
         else:
