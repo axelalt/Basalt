@@ -92,6 +92,18 @@ class Canvas(Gtk.Fixed):
         self.origin_y = 0.0
         self.edges_area.queue_draw()
 
+    def delete_item(self, item):
+        if item.item_id in self.items:
+            self.remove(item)
+            del self.items[item.item_id]
+        self.edges = [
+            edge
+            for edge in self.edges
+            if edge["from"] != item.item_id and edge["to"] != item.item_id
+        ]
+        self.pending_from = None
+        self.edges_area.queue_draw()
+
     def move_item(self, item):
         self.move(item, item.vx - self.origin_x, item.vy - self.origin_y)
         self.edges_area.queue_draw()

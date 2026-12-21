@@ -169,7 +169,14 @@ class BasaltWindow(Adw.ApplicationWindow):
                 "body": "",
             }
         note = NoteCard(item["id"], item["title"], item["body"], item.get("color"))
+        note.window = self
         self.canvas.add_item(note, item["x"], item["y"])
+
+    def delete_note(self, note):
+        self.canvas.delete_item(note)
+        if self.storage is not None:
+            self.storage.delete_note(note.item_id)
+        self.status_label.set_label("Notă ștearsă")
 
     def add_files(self):
         self.ensure_storage()

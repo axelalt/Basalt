@@ -13,6 +13,7 @@ class NoteCard(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.item_id = item_id
         self.canvas = None
+        self.window = None
         self.vx = 0.0
         self.vy = 0.0
         self.color = None
@@ -45,6 +46,11 @@ class NoteCard(Gtk.Box):
         self.color_button.add_css_class("flat")
         self.color_button.connect("clicked", self._on_color_clicked)
         self.header.append(self.color_button)
+        self.delete_button = Gtk.Button(label="×")
+        self.delete_button.set_tooltip_text("Șterge nota")
+        self.delete_button.add_css_class("flat")
+        self.delete_button.connect("clicked", self._on_delete_clicked)
+        self.header.append(self.delete_button)
         self.append(self.header)
 
         if color:
@@ -68,6 +74,10 @@ class NoteCard(Gtk.Box):
         self.color = rgba_to_hex(rgba)
         css = f".note-{self.item_id} {{ background-color: {self.color}; }}"
         self._css_provider.load_from_data(css.encode())
+
+    def _on_delete_clicked(self, button):
+        if self.window is not None:
+            self.window.delete_note(self)
 
     def _on_color_clicked(self, button):
         dialog = Gtk.ColorChooserDialog.new("Culoarea notei", self.get_root())

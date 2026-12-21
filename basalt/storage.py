@@ -102,6 +102,25 @@ class ProjectStorage:
             json.dumps(layout, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
 
+    def delete_note(self, note_id):
+        note_file = self.folder / "notes" / f"{note_id}.md"
+        if note_file.exists():
+            note_file.unlink()
+        layout_file = self.folder / "layout.json"
+        if layout_file.exists():
+            data = json.loads(layout_file.read_text(encoding="utf-8"))
+            data["notes"] = [
+                item for item in data.get("notes", []) if item["id"] != note_id
+            ]
+            data["edges"] = [
+                edge
+                for edge in data.get("edges", [])
+                if edge["from"] != note_id and edge["to"] != note_id
+            ]
+            layout_file.write_text(
+                json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+            )
+
     def import_file(self, src):
         src = Path(src)
         file_id = "file-" + uuid.uuid4().hex[:8]
