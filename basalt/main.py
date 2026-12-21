@@ -8,7 +8,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
 
-from gi.repository import Adw, Gdk, GLib, Gtk
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 try:
     import cairo  # noqa: F401
@@ -115,9 +115,17 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.canvas = Canvas()
         layout.append(self.canvas)
 
-        drop = Gtk.DropTarget.new(Gdk.FileList.__gtype__, Gdk.DragAction.COPY)
+        drop = Gtk.DropTarget.new(
+            Gdk.FileList.__gtype__, Gdk.DragAction.COPY | Gdk.DragAction.MOVE
+        )
+        drop.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         drop.connect("drop", self._on_drop_files)
         self.canvas.add_controller(drop)
+
+        uri_drop = Gtk.DropTarget.new(str, Gdk.DragAction.COPY | Gdk.DragAction.MOVE)
+        uri_drop.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        uri_drop.connect("drop", self._on_drop_files)
+        self.canvas.add_controller(uri_drop)
 
         bottom = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         bottom.add_css_class("status-bar")
@@ -197,19 +205,39 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.canvas.add_item(card, x, y)
 
     def _on_drop_files(self, target, value, x, y):
-        if not isinstance(value, Gdk.FileList):
+        paths = []
+        if isinstance(value, Gdk.FileList):
+            model = value.get_files()
+            for i in range(model.get_n_items()):
+                path = model.get_item(i).get_path()
+                if path:
+                    paths.append(path)
+        elif isinstance(value, str):
+            for line in value.splitlines():
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                path = Gio.File.new_for_uri(line).get_path()
+                if path:
+                    paths.append(path)
+        else:
+            try:
+                for gfile in value:
+                    path = gfile.get_path()
+                    if path:
+                        paths.append(path)
+            except TypeError:
+                pass
+        if not paths:
+            self.status_label.set_label("Drop nesuportat: nu am găsit fișiere locale.")
             return False
         self.ensure_storage()
-        model = value.get_files()
         base_x = x + self.canvas.origin_x - 150
         base_y = y + self.canvas.origin_y - 120
-        for i in range(model.get_n_items()):
-            gfile = model.get_item(i)
-            path = gfile.get_path()
-            if path is None:
-                continue
+        for i, path in enumerate(paths):
             item = self.storage.import_file(path)
             self._add_file_card(item, base_x + (i % 5) * 24, base_y + (i % 5) * 24)
+        self.status_label.set_label(f"Adăugate {len(paths)} fișiere pe canvas")
         return True
 
     def _on_background_clicked(self, button):
