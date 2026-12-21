@@ -36,6 +36,7 @@ class NoteCard(Gtk.Box):
             )
 
         self.header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.header.add_css_class("note-header")
         self.header.set_margin_start(12)
         self.header.set_margin_end(6)
         self.header.set_margin_top(8)
@@ -167,10 +168,12 @@ class NoteCard(Gtk.Box):
 
     def _apply_background(self):
         if self.selected_label.get_visible():
+            body = f"background-color: {self.color};" if self.color_rgba is not None else ""
             self.background_css = (
-                f".note-{self.item_id} {{ background-color: @accent_color; color: @accent_fg_color; }}\n"
-                f".note-{self.item_id} entry.note-title, .note-{self.item_id} textview.note-body, "
-                f".note-{self.item_id} textview.note-body text {{ color: @accent_fg_color; }}\n"
+                f".note-{self.item_id} {{ border: 2px solid @accent_color; {body} }}\n"
+                f".note-{self.item_id} .note-header {{ background-color: @accent_color; color: @accent_fg_color; }}\n"
+                f".note-{self.item_id} .note-header entry.note-title, "
+                f".note-{self.item_id} .note-header label {{ color: @accent_fg_color; }}\n"
             )
         elif self.color_rgba is not None:
             self.background_css = f".note-{self.item_id} {{ background-color: {self.color}; }}"
