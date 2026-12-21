@@ -59,6 +59,12 @@ textview.note-body text {
 .sidebar-title {
   font-weight: 700;
 }
+.sidebar-row {
+  border-radius: 8px;
+}
+.sidebar-row.sidebar-row-selected {
+  background-color: alpha(@card_fg_color, 0.12);
+}
 .note-card.note-selected {
   border: 2px solid @accent_color;
   box-shadow: 0 0 0 2px @accent_color;
@@ -165,7 +171,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.sidebar.set_hexpand(False)
         self.sidebar.set_vexpand(True)
         self.sidebar.add_css_class("sidebar")
-        sidebar_title = Gtk.Label(label="Canvasuri salvate")
+        sidebar_title = Gtk.Label(label="Canvasuri")
         sidebar_title.set_xalign(0)
         sidebar_title.set_margin_start(12)
         sidebar_title.set_margin_top(8)
@@ -314,6 +320,26 @@ class BasaltWindow(Adw.ApplicationWindow):
         for folder in folders:
             self._add_sidebar_canvas(folder)
 
+    def _sidebar_button(self, icon_name, title, tooltip):
+        button = Gtk.Button()
+        button.add_css_class("flat")
+        button.add_css_class("sidebar-row")
+        button.set_tooltip_text(tooltip)
+        button.set_hexpand(True)
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        row.set_hexpand(True)
+        icon = Gtk.Image.new_from_icon_name(icon_name)
+        icon.set_pixel_size(16)
+        row.append(icon)
+        label = Gtk.Label(label=title)
+        label.set_xalign(0)
+        label.set_hexpand(True)
+        label.set_ellipsize(Pango.EllipsizeMode.END)
+        label.set_max_width_chars(18)
+        row.append(label)
+        button.set_child(row)
+        return button
+
     def _add_sidebar_canvas(self, folder):
         try:
             data = ProjectStorage(folder).load()
@@ -321,20 +347,12 @@ class BasaltWindow(Adw.ApplicationWindow):
             data = {"notes": []}
         current = self.storage is not None and Path(self.storage.folder) == folder
         notes = data.get("notes", [])
-        canvas_title = f"{folder.name or str(folder)} · {len(notes)}"
+        canvas_title = folder.name or str(folder)
+        canvas_button = self._sidebar_button(
+            "folder", canvas_title, f"{folder} — {len(notes)} note"
+        )
         if current:
-            canvas_title = f"▶ {canvas_title}"
-        canvas_button = Gtk.Button(label=canvas_title)
-        canvas_button.set_tooltip_text(str(folder))
-        canvas_label = canvas_button.get_child()
-        if isinstance(canvas_label, Gtk.Label):
-            canvas_label.set_xalign(0)
-            canvas_label.set_hexpand(True)
-            canvas_label.set_ellipsize(Pango.EllipsizeMode.END)
-            canvas_label.set_max_width_chars(18)
-        canvas_button.add_css_class("flat")
-        if current:
-            canvas_button.add_css_class("suggested-action")
+            canvas_button.add_css_class("sidebar-row-selected")
         canvas_button.connect("clicked", lambda *_, p=folder: self.open_folder(p))
         canvas_button.set_hexpand(True)
         canvas_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
@@ -351,19 +369,11 @@ class BasaltWindow(Adw.ApplicationWindow):
         for note in notes:
             title = note.get("title") or "Fără titlu"
             current_note = current and note["id"] == self.current_note_id
-            display_title = f"▶ {title}" if current_note else title
-            note_button = Gtk.Button(label=display_title)
-            note_button.set_tooltip_text(f"Deschide nota „{title}”")
-            note_button.add_css_class("flat")
+            note_button = self._sidebar_button(
+                "accessories-text-editor", title, f"Deschide nota „{title}”"
+            )
             if current_note:
-                note_button.add_css_class("suggested-action")
-            note_button.set_hexpand(True)
-            label = note_button.get_child()
-            if isinstance(label, Gtk.Label):
-                label.set_xalign(0)
-                label.set_hexpand(True)
-                label.set_ellipsize(Pango.EllipsizeMode.END)
-                label.set_max_width_chars(18)
+                note_button.add_css_class("sidebar-row-selected")
             note_button.connect(
                 "clicked", lambda *_, p=folder, nid=note["id"]: self.open_folder(p, nid)
             )
