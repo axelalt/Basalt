@@ -14,11 +14,16 @@ STROKE_WIDTHS = [1.5, 2.5, 4.5]
 EDGE_WIDTHS = [1.0, 2.0, 3.5]
 
 
-class Canvas(Gtk.Fixed):
+class Canvas(Gtk.Overlay):
     def __init__(self):
         super().__init__()
         self.set_hexpand(True)
         self.set_vexpand(True)
+        self.items_area = Gtk.Fixed()
+        self.items_area.set_hexpand(True)
+        self.items_area.set_vexpand(True)
+        self.items_area.set_size_request(0, 0)
+        self.set_child(self.items_area)
         self.origin_x = 0.0
         self.origin_y = 0.0
         self.items = {}
@@ -52,9 +57,10 @@ class Canvas(Gtk.Fixed):
 
         self.edges_area = Gtk.DrawingArea()
         self.edges_area.set_can_target(False)
+        self.edges_area.set_hexpand(True)
+        self.edges_area.set_vexpand(True)
         self.edges_area.set_draw_func(self._draw_overlay)
-        self.put(self.edges_area, 0, 0)
-        self.add_tick_callback(self._sync_edges_area)
+        self.add_overlay(self.edges_area)
 
         pan = Gtk.GestureDrag()
         pan.set_button(Gdk.BUTTON_MIDDLE)
@@ -87,12 +93,12 @@ class Canvas(Gtk.Fixed):
         item.vx = vx
         item.vy = vy
         self.items[item.item_id] = item
-        self.put(item, vx - self.origin_x, vy - self.origin_y)
+        self.items_area.put(item, vx - self.origin_x, vy - self.origin_y)
         self.edges_area.queue_draw()
 
     def clear(self):
         for item in list(self.items.values()):
-            self.remove(item)
+            self.items_area.remove(item)
         self.items.clear()
         self.edges.clear()
         self.strokes.clear()
@@ -113,7 +119,7 @@ class Canvas(Gtk.Fixed):
 
     def delete_item(self, item):
         if item.item_id in self.items:
-            self.remove(item)
+            self.items_area.remove(item)
             del self.items[item.item_id]
         self.edges = [
             edge
@@ -148,7 +154,7 @@ class Canvas(Gtk.Fixed):
         self.edges_area.queue_draw()
 
     def move_item(self, item):
-        self.move(item, item.vx - self.origin_x, item.vy - self.origin_y)
+        self.items_area.move(item, item.vx - self.origin_x, item.vy - self.origin_y)
         self.edges_area.queue_draw()
 
     def set_background(self, rgba):
@@ -229,15 +235,6 @@ class Canvas(Gtk.Fixed):
         header_height = item.header.get_height() or 40
         if ry <= header_height:
             return rx > 40
-        return True
-
-    def _sync_edges_area(self, widget, frame_clock):
-        w = self.get_width()
-        h = self.get_height()
-        if w > 0 and h > 0 and (
-            self.edges_area.get_width() != w or self.edges_area.get_height() != h
-        ):
-            self.edges_area.set_size_request(w, h)
         return True
 
     def _apply_origin(self, dx, dy):

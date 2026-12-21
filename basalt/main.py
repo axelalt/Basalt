@@ -59,6 +59,7 @@ textview.note-body text {
   font-weight: 700;
 }
 .note-card.note-selected {
+  border: 2px solid @accent_color;
   box-shadow: 0 0 0 2px @accent_color;
 }
 """
@@ -96,7 +97,9 @@ class BasaltWindow(Adw.ApplicationWindow):
         super().__init__(**kwargs)
         self.set_title("Basalt")
         self.set_default_size(1100, 720)
+        self.set_resizable(True)
         self.storage = None
+        self.current_note_id = None
 
         layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.set_content(layout)
@@ -145,7 +148,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         content.set_hexpand(True)
         self.sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self.sidebar.set_size_request(280, -1)
+        self.sidebar.set_size_request(240, -1)
         self.sidebar.set_vexpand(True)
         self.sidebar.add_css_class("sidebar")
         sidebar_title = Gtk.Label(label="Canvasuri salvate")
@@ -192,24 +195,24 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.status_label.set_ellipsize(Pango.EllipsizeMode.END)
         self.status_label.set_max_width_chars(60)
         bottom.append(self.status_label)
-        self.stroke_color_button = Gtk.Button(label="Culoare desen")
+        self.stroke_color_button = Gtk.Button(label="Desen ●")
         self.stroke_color_button.set_tooltip_text("Culoarea desenului")
         self.stroke_color_button.add_css_class("flat")
         self.stroke_color_button.connect("clicked", self._on_stroke_color_clicked)
         bottom.append(self.stroke_color_button)
-        self.edge_color_button = Gtk.Button(label="Culoare legătură")
+        self.edge_color_button = Gtk.Button(label="Legătură ●")
         self.edge_color_button.set_tooltip_text("Culoarea legăturilor")
         self.edge_color_button.add_css_class("flat")
         self.edge_color_button.connect("clicked", self._on_edge_color_clicked)
         bottom.append(self.edge_color_button)
-        self.stroke_width_button = Gtk.Button(label="Grosime desen: Medie")
+        self.stroke_width_button = Gtk.Button(label="Desen: Medie")
         self.stroke_width_button.set_tooltip_text(
             "Ciclează grosimea desenului: Subțire, Medie, Groasă"
         )
         self.stroke_width_button.add_css_class("flat")
         self.stroke_width_button.connect("clicked", self._on_stroke_width_clicked)
         bottom.append(self.stroke_width_button)
-        self.edge_width_button = Gtk.Button(label="Grosime legătură: Medie")
+        self.edge_width_button = Gtk.Button(label="Legătură: Medie")
         self.edge_width_button.set_tooltip_text(
             "Ciclează grosimea legăturilor: Subțire, Medie, Groasă"
         )
@@ -286,7 +289,10 @@ class BasaltWindow(Adw.ApplicationWindow):
         except (ValueError, OSError):
             data = {"notes": []}
         current = self.storage is not None and Path(self.storage.folder) == folder
-        canvas_button = Gtk.Button(label=folder.name or str(folder))
+        canvas_title = folder.name or str(folder)
+        if current:
+            canvas_title = f"▶ {canvas_title}"
+        canvas_button = Gtk.Button(label=canvas_title)
         canvas_button.set_tooltip_text(str(folder))
         canvas_label = canvas_button.get_child()
         if isinstance(canvas_label, Gtk.Label):
@@ -314,9 +320,13 @@ class BasaltWindow(Adw.ApplicationWindow):
             self.sidebar_list.append(empty)
         for note in notes:
             title = note.get("title") or "Fără titlu"
-            note_button = Gtk.Button(label=title)
+            current_note = current and note["id"] == self.current_note_id
+            display_title = f"▶ {title}" if current_note else title
+            note_button = Gtk.Button(label=display_title)
             note_button.set_tooltip_text(f"Deschide nota „{title}”")
             note_button.add_css_class("flat")
+            if current_note:
+                note_button.add_css_class("suggested-action")
             note_button.set_hexpand(True)
             label = note_button.get_child()
             if isinstance(label, Gtk.Label):
@@ -380,6 +390,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         if current:
             self.canvas.clear()
             self.storage = None
+            self.current_note_id = None
         ProjectStorage(folder).delete_project()
         self.unregister_canvas(folder)
         if current:
@@ -445,6 +456,8 @@ class BasaltWindow(Adw.ApplicationWindow):
 
     def delete_note(self, note):
         self.canvas.delete_item(note)
+        if note.item_id == self.current_note_id:
+            self.current_note_id = None
         if self.storage is not None:
             self.storage.delete_note(note.item_id)
         self.status_label.set_label("Notă ștearsă")
@@ -624,10 +637,10 @@ class BasaltWindow(Adw.ApplicationWindow):
 
     def _update_width_buttons(self):
         self.stroke_width_button.set_label(
-            f"Grosime desen: {WIDTH_LABELS[self.canvas.stroke_width_index]}"
+            f"Desen: {WIDTH_LABELS[self.canvas.stroke_width_index]}"
         )
         self.edge_width_button.set_label(
-            f"Grosime legătură: {WIDTH_LABELS[self.canvas.edge_width_index]}"
+            f"Legătură: {WIDTH_LABELS[self.canvas.edge_width_index]}"
         )
 
     def _on_pan_toggled(self, button):
@@ -669,6 +682,7 @@ class BasaltWindow(Adw.ApplicationWindow):
             and (self.canvas.items or self.canvas.strokes or self.canvas.edges)
         ):
             self.save()
+        self.current_note_id = note_id
         self.storage = ProjectStorage(path)
         self.register_canvas(path)
         self.canvas.clear()
