@@ -139,6 +139,12 @@ class NoteCard(Gtk.Box):
         except GLib.Error:
             return None
 
+    def set_selected(self, selected):
+        if selected:
+            self.add_css_class("note-selected")
+        else:
+            self.remove_css_class("note-selected")
+
     def set_color(self, rgba):
         self.color_rgba = rgba
         self.color = rgba_to_hex(rgba)

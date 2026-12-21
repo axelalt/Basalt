@@ -35,6 +35,7 @@ class Canvas(Gtk.Fixed):
         self.stroke_width_index = 1
         self.edge_width_index = 1
         self.pending_from = None
+        self.selected_item = None
         self.pending_x = 0.0
         self.pending_y = 0.0
         self._connect_start_x = 0.0
@@ -96,6 +97,7 @@ class Canvas(Gtk.Fixed):
         self.strokes.clear()
         self.current_stroke = None
         self.pending_from = None
+        self.selected_item = None
         self._press_mode = None
         self._press_item = None
         self.origin_x = 0.0
@@ -118,6 +120,30 @@ class Canvas(Gtk.Fixed):
             if edge["from"] != item.item_id and edge["to"] != item.item_id
         ]
         self.pending_from = None
+        if self.selected_item is item:
+            self.selected_item = None
+        self.edges_area.queue_draw()
+
+    def select_item(self, item):
+        if self.selected_item is not None and hasattr(self.selected_item, "set_selected"):
+            self.selected_item.set_selected(False)
+        self.selected_item = item
+        if item is not None and hasattr(item, "set_selected"):
+            item.set_selected(True)
+        self.edges_area.queue_draw()
+
+    def center_item(self, item):
+        width = self.get_width()
+        height = self.get_height()
+        if width <= 0 or height <= 0:
+            return
+        requested_width, requested_height = item.get_size_request()
+        item_width = item.get_width() or requested_width or 300
+        item_height = item.get_height() or requested_height or 240
+        self.origin_x = item.vx + item_width / 2 - width / 2
+        self.origin_y = item.vy + item_height / 2 - height / 2
+        for current in self.items.values():
+            self.move_item(current)
         self.edges_area.queue_draw()
 
     def move_item(self, item):

@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import uuid
@@ -48,6 +49,16 @@ textview.note-body text {
 }
 .status-bar label {
   color: alpha(@window_fg_color, 0.6);
+}
+.sidebar {
+  background-color: alpha(@card_bg_color, 0.45);
+  border-right: 1px solid alpha(@card_fg_color, 0.12);
+}
+.sidebar-title {
+  font-weight: 700;
+}
+.note-card.note-selected {
+  box-shadow: 0 0 0 2px @accent_color;
 }
 """
 
@@ -122,8 +133,31 @@ class BasaltWindow(Adw.ApplicationWindow):
         header.pack_end(new_canvas_button)
         layout.append(header)
 
+        content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        content.set_hexpand(True)
+        self.sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.sidebar.set_size_request(280, -1)
+        self.sidebar.set_vexpand(True)
+        self.sidebar.add_css_class("sidebar")
+        sidebar_title = Gtk.Label(label="Canvasuri salvate")
+        sidebar_title.set_xalign(0)
+        sidebar_title.set_margin_start(12)
+        sidebar_title.set_margin_top(8)
+        sidebar_title.add_css_class("sidebar-title")
+        self.sidebar.append(sidebar_title)
+        self.sidebar_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.sidebar_list.set_margin_start(6)
+        self.sidebar_list.set_margin_end(6)
+        self.sidebar_list.set_margin_bottom(6)
+        sidebar_scroll = Gtk.ScrolledWindow()
+        sidebar_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        sidebar_scroll.set_vexpand(True)
+        sidebar_scroll.set_child(self.sidebar_list)
+        self.sidebar.append(sidebar_scroll)
+        content.append(self.sidebar)
         self.canvas = Canvas()
-        layout.append(self.canvas)
+        content.append(self.canvas)
+        layout.append(content)
 
         drop = Gtk.DropTarget.new(
             Gdk.FileList.__gtype__, Gdk.DragAction.COPY | Gdk.DragAction.MOVE
@@ -176,6 +210,108 @@ class BasaltWindow(Adw.ApplicationWindow):
         layout.append(bottom)
 
         load_css()
+        self.refresh_sidebar()
+
+    def register_canvas(self, path):
+        base = default_project_folder()
+        registry = base / "canvases.json"
+        paths = []
+        if registry.exists():
+            try:
+                paths = json.loads(registry.read_text(encoding="utf-8"))
+            except (ValueError, OSError):
+                paths = []
+        if str(path) not in paths:
+            paths.append(str(path))
+            registry.write_text(
+                json.dumps(paths, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+            )
+
+    def known_canvas_folders(self):
+        base = default_project_folder()
+        folders = []
+        registry = base / "canvases.json"
+        if registry.exists():
+            try:
+                folders.extend(Path(item) for item in json.loads(registry.read_text(encoding="utf-8")))
+            except (ValueError, OSError):
+                pass
+        if (base / "layout.json").exists():
+            folders.append(base)
+        if base.exists():
+            for child in base.iterdir():
+                if child.is_dir() and (child / "layout.json").exists():
+                    folders.append(child)
+        if self.storage is not None:
+            folders.append(Path(self.storage.folder))
+        seen = set()
+        result = []
+        for folder in folders:
+            folder = Path(folder)
+            if folder.exists() and str(folder) not in seen:
+                seen.add(str(folder))
+                result.append(folder)
+        current = Path(self.storage.folder) if self.storage is not None else None
+        result.sort(key=lambda item: (item != current, item.name.lower()))
+        return result
+
+    def refresh_sidebar(self):
+        child = self.sidebar_list.get_first_child()
+        while child is not None:
+            next_child = child.get_next_sibling()
+            self.sidebar_list.remove(child)
+            child = next_child
+        folders = self.known_canvas_folders()
+        if not folders:
+            label = Gtk.Label(label="Niciun canvas salvat")
+            label.set_xalign(0)
+            label.set_margin_start(12)
+            self.sidebar_list.append(label)
+            return
+        for folder in folders:
+            self._add_sidebar_canvas(folder)
+
+    def _add_sidebar_canvas(self, folder):
+        try:
+            data = ProjectStorage(folder).load()
+        except (ValueError, OSError):
+            data = {"notes": []}
+        current = self.storage is not None and Path(self.storage.folder) == folder
+        canvas_button = Gtk.Button(label=folder.name or str(folder))
+        canvas_button.set_tooltip_text(str(folder))
+        canvas_label = canvas_button.get_child()
+        if isinstance(canvas_label, Gtk.Label):
+            canvas_label.set_xalign(0)
+            canvas_label.set_hexpand(True)
+        canvas_button.add_css_class("flat")
+        if current:
+            canvas_button.add_css_class("suggested-action")
+        canvas_button.connect("clicked", lambda *_, p=folder: self.open_folder(p))
+        self.sidebar_list.append(canvas_button)
+        notes = data.get("notes", [])
+        if not notes:
+            empty = Gtk.Label(label="Fără note")
+            empty.set_xalign(0)
+            empty.set_margin_start(24)
+            empty.add_css_class("dim-label")
+            self.sidebar_list.append(empty)
+        for note in notes:
+            title = note.get("title") or "Fără titlu"
+            note_button = Gtk.Button(label=title)
+            note_button.set_tooltip_text(f"Deschide nota „{title}”")
+            note_button.add_css_class("flat")
+            note_button.set_margin_start(24)
+            label = note_button.get_child()
+            if isinstance(label, Gtk.Label):
+                label.set_xalign(0)
+                label.set_hexpand(True)
+                label.set_ellipsize(Pango.EllipsizeMode.END)
+                label.set_max_width_chars(24)
+            note_button.connect(
+                "clicked", lambda *_, p=folder, nid=note["id"]: self.open_folder(p, nid)
+            )
+            self.sidebar_list.append(note_button)
+        self.sidebar_list.append(Gtk.Separator())
 
     def ensure_storage(self):
         if self.storage is None:
@@ -224,6 +360,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         if self.storage is not None:
             self.storage.delete_note(note.item_id)
         self.status_label.set_label("Notă ștearsă")
+        self.refresh_sidebar()
 
     def add_files(self):
         self.ensure_storage()
@@ -427,8 +564,10 @@ class BasaltWindow(Adw.ApplicationWindow):
 
         dialog.select_folder(self, None, done)
 
-    def open_folder(self, path):
+    def open_folder(self, path, note_id=None):
+        path = Path(path)
         self.storage = ProjectStorage(path)
+        self.register_canvas(path)
         self.canvas.clear()
         data = self.storage.load()
         for item in data["notes"]:
@@ -454,6 +593,14 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.status_label.set_label(
             f"Folder: {path} — {len(self.canvas.items)} elemente"
         )
+        if note_id is not None:
+            item = self.canvas.items.get(note_id)
+            if item is not None:
+                self.canvas.select_item(item)
+                self.canvas.center_item(item)
+                title = item.title_entry.get_text() if hasattr(item, "title_entry") else item.item_id
+                self.status_label.set_label(f"Deschis: {title} — {path}")
+        self.refresh_sidebar()
 
     def save(self):
         self.ensure_storage()
@@ -496,6 +643,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.status_label.set_label(
             f"Salvat în {self.storage.folder} — {len(self.canvas.items)} elemente"
         )
+        self.refresh_sidebar()
 
 
 class BasaltApp(Adw.Application):
