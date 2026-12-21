@@ -41,6 +41,7 @@ class Canvas(Gtk.Overlay):
         self.edge_width_index = 1
         self.pending_from = None
         self.selected_item = None
+        self.selected_ink = None
         self.on_select = None
         self.on_note_pinned = None
         self._context_popover = None
@@ -115,6 +116,7 @@ class Canvas(Gtk.Overlay):
         self.current_stroke = None
         self.pending_from = None
         self.selected_item = None
+        self.selected_ink = None
         self._press_mode = None
         self._press_item = None
         self.origin_x = 0.0
@@ -217,20 +219,36 @@ class Canvas(Gtk.Overlay):
 
     def set_stroke_width_index(self, index):
         self.stroke_width_index = max(0, min(len(STROKE_WIDTHS) - 1, int(index)))
+        if self.selected_ink and self.selected_ink["type"] == "stroke":
+            for stroke in self.strokes:
+                if stroke["id"] == self.selected_ink["id"]:
+                    stroke["width"] = self.stroke_width
         self.edges_area.queue_draw()
 
     def set_edge_width_index(self, index):
         self.edge_width_index = max(0, min(len(EDGE_WIDTHS) - 1, int(index)))
+        if self.selected_ink and self.selected_ink["type"] == "edge":
+            for edge in self.edges:
+                if edge["id"] == self.selected_ink["id"]:
+                    edge["width"] = self.edge_width
         self.edges_area.queue_draw()
 
     def set_stroke_color(self, rgba):
         self.stroke_rgba = rgba
         self.stroke_hex = rgba_to_hex(rgba) if rgba is not None else None
+        if self.selected_ink and self.selected_ink["type"] == "stroke":
+            for stroke in self.strokes:
+                if stroke["id"] == self.selected_ink["id"]:
+                    stroke["color"] = self.stroke_hex
         self.edges_area.queue_draw()
 
     def set_edge_color(self, rgba):
         self.edge_rgba = rgba
         self.edge_hex = rgba_to_hex(rgba) if rgba is not None else None
+        if self.selected_ink and self.selected_ink["type"] == "edge":
+            for edge in self.edges:
+                if edge["id"] == self.selected_ink["id"]:
+                    edge["color"] = self.edge_hex
         self.edges_area.queue_draw()
 
     def set_pan_mode(self, active):
@@ -260,6 +278,46 @@ class Canvas(Gtk.Overlay):
             }
         )
         self.edges_area.queue_draw()
+
+    @staticmethod
+    def _distance_to_segment(px, py, ax, ay, bx, by):
+        dx = bx - ax
+        dy = by - ay
+        if dx == 0 and dy == 0:
+            return ((px - ax) ** 2 + (py - ay) ** 2) ** 0.5
+        t = ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)
+        t = max(0.0, min(1.0, t))
+        return ((px - (ax + t * dx)) ** 2 + (py - (ay + t * dy)) ** 2) ** 0.5
+
+    def _ink_at(self, x, y):
+        threshold = 8.0
+        for edge in reversed(self.edges):
+            source = self.items.get(edge["from"])
+            target = self.items.get(edge["to"])
+            if source is None or target is None:
+                continue
+            (sx, sy), (tx, ty) = self._edge_endpoints(source, target)
+            if self._distance_to_segment(x, y, sx, sy, tx, ty) <= threshold:
+                return {"type": "edge", "id": edge["id"]}
+        for stroke in reversed(self.strokes):
+            points = stroke["points"]
+            if len(points) == 1:
+                px = points[0][0] - self.origin_x
+                py = points[0][1] - self.origin_y
+                if ((x - px) ** 2 + (y - py) ** 2) ** 0.5 <= threshold:
+                    return {"type": "stroke", "id": stroke["id"]}
+                continue
+            for start, end in zip(points, points[1:]):
+                if self._distance_to_segment(
+                    x,
+                    y,
+                    start[0] - self.origin_x,
+                    start[1] - self.origin_y,
+                    end[0] - self.origin_x,
+                    end[1] - self.origin_y,
+                ) <= threshold:
+                    return {"type": "stroke", "id": stroke["id"]}
+        return None
 
     def get_item_at(self, x, y):
         if self.selected_item is not None and hasattr(self.selected_item, "_normal_size_request"):
@@ -318,6 +376,8 @@ class Canvas(Gtk.Overlay):
             gesture.set_state(Gtk.EventSequenceState.CLAIMED)
             return
         item = self.get_item_at(x, y)
+        if item is not None:
+            self.selected_ink = None
         if item is not None and getattr(item, "path", None) and n_press >= 2:
             uri = GLib.filename_to_uri(str(item.path))
             Gtk.show_uri(self.get_root(), uri, Gdk.CURRENT_TIME)
@@ -339,6 +399,13 @@ class Canvas(Gtk.Overlay):
             gesture.set_state(Gtk.EventSequenceState.CLAIMED)
             return
         if item is None:
+            ink = self._ink_at(x, y)
+            if ink is not None:
+                self.selected_ink = ink
+                self.edges_area.queue_draw()
+                gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+                return
+            self.selected_ink = None
             self._press_mode = "draw"
             return
         self._press_item = item
@@ -558,6 +625,12 @@ class Canvas(Gtk.Overlay):
             if source is None or target is None:
                 continue
             (sx, sy), (tx, ty) = self._edge_endpoints(source, target)
+            if self.selected_ink and self.selected_ink["type"] == "edge" and self.selected_ink["id"] == edge["id"]:
+                cr.set_line_width(self._item_width(edge, EDGE_WIDTHS[1]) + 6)
+                cr.set_source_rgba(0.21, 0.52, 0.89, 0.25)
+                cr.move_to(sx, sy)
+                cr.line_to(tx, ty)
+                cr.stroke()
             cr.set_line_width(self._item_width(edge, EDGE_WIDTHS[1]))
             self._set_ink_color(cr, self._item_color(edge), 0.6)
             cr.move_to(sx, sy)
@@ -576,6 +649,10 @@ class Canvas(Gtk.Overlay):
                 cr.stroke()
                 cr.set_dash([], 0)
         for stroke in self.strokes:
+            if self.selected_ink and self.selected_ink["type"] == "stroke" and self.selected_ink["id"] == stroke["id"]:
+                cr.set_line_width(self._item_width(stroke, STROKE_WIDTHS[1]) + 6)
+                cr.set_source_rgba(0.21, 0.52, 0.89, 0.25)
+                self._draw_stroke(cr, stroke["points"])
             cr.set_line_width(self._item_width(stroke, STROKE_WIDTHS[1]))
             self._set_ink_color(cr, self._item_color(stroke), 0.9)
             self._draw_stroke(cr, stroke["points"])
