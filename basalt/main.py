@@ -149,6 +149,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         content.set_hexpand(True)
         self.sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.sidebar.set_size_request(240, -1)
+        self.sidebar.set_hexpand(False)
         self.sidebar.set_vexpand(True)
         self.sidebar.add_css_class("sidebar")
         sidebar_title = Gtk.Label(label="Canvasuri salvate")
@@ -161,11 +162,13 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.sidebar_list.set_margin_start(6)
         self.sidebar_list.set_margin_end(6)
         self.sidebar_list.set_margin_bottom(6)
-        sidebar_scroll = Gtk.ScrolledWindow()
-        sidebar_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        sidebar_scroll.set_vexpand(True)
-        sidebar_scroll.set_child(self.sidebar_list)
-        self.sidebar.append(sidebar_scroll)
+        self.sidebar_scroll = Gtk.ScrolledWindow()
+        self.sidebar_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.sidebar_scroll.set_vexpand(True)
+        self.sidebar_scroll.set_min_content_width(240)
+        self.sidebar_scroll.set_max_content_width(240)
+        self.sidebar_scroll.set_child(self.sidebar_list)
+        self.sidebar.append(self.sidebar_scroll)
         content.append(self.sidebar)
         self.canvas = Canvas()
         content.append(self.canvas)
@@ -289,7 +292,8 @@ class BasaltWindow(Adw.ApplicationWindow):
         except (ValueError, OSError):
             data = {"notes": []}
         current = self.storage is not None and Path(self.storage.folder) == folder
-        canvas_title = folder.name or str(folder)
+        notes = data.get("notes", [])
+        canvas_title = f"{folder.name or str(folder)} · {len(notes)}"
         if current:
             canvas_title = f"▶ {canvas_title}"
         canvas_button = Gtk.Button(label=canvas_title)
@@ -298,6 +302,8 @@ class BasaltWindow(Adw.ApplicationWindow):
         if isinstance(canvas_label, Gtk.Label):
             canvas_label.set_xalign(0)
             canvas_label.set_hexpand(True)
+            canvas_label.set_ellipsize(Pango.EllipsizeMode.END)
+            canvas_label.set_max_width_chars(18)
         canvas_button.add_css_class("flat")
         if current:
             canvas_button.add_css_class("suggested-action")
@@ -311,13 +317,9 @@ class BasaltWindow(Adw.ApplicationWindow):
         canvas_delete.connect("clicked", lambda *_, p=folder: self.confirm_delete_canvas(p))
         canvas_row.append(canvas_delete)
         self.sidebar_list.append(canvas_row)
-        notes = data.get("notes", [])
-        if not notes:
-            empty = Gtk.Label(label="Fără note")
-            empty.set_xalign(0)
-            empty.set_margin_start(24)
-            empty.add_css_class("dim-label")
-            self.sidebar_list.append(empty)
+        if not current:
+            self.sidebar_list.append(Gtk.Separator())
+            return
         for note in notes:
             title = note.get("title") or "Fără titlu"
             current_note = current and note["id"] == self.current_note_id
@@ -333,7 +335,7 @@ class BasaltWindow(Adw.ApplicationWindow):
                 label.set_xalign(0)
                 label.set_hexpand(True)
                 label.set_ellipsize(Pango.EllipsizeMode.END)
-                label.set_max_width_chars(24)
+                label.set_max_width_chars(18)
             note_button.connect(
                 "clicked", lambda *_, p=folder, nid=note["id"]: self.open_folder(p, nid)
             )
