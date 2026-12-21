@@ -160,22 +160,27 @@ class BasaltWindow(Adw.ApplicationWindow):
     def add_files(self):
         self.ensure_storage()
         dialog = Gtk.FileDialog(title="Adaugă fișiere pe canvas")
-        dialog.set_select_multiple(True)
 
         def done(fdialog, result):
             try:
                 files = fdialog.open_multiple_finish(result)
-            except GLib.Error:
+            except GLib.Error as error:
+                self.status_label.set_label(
+                    f"Eroare la deschiderea dialogului: {error.message}"
+                )
                 return
             if files is None:
                 return
             x, y = self._next_position()
+            count = 0
             for gfile in files:
                 path = gfile.get_path()
                 if path is not None:
                     self._add_file_card(self.storage.import_file(path), x, y)
                     x += 24
                     y += 24
+                    count += 1
+            self.status_label.set_label(f"Adăugate {count} fișiere pe canvas")
 
         dialog.open_multiple(self, None, done)
 
@@ -214,7 +219,10 @@ class BasaltWindow(Adw.ApplicationWindow):
         def done(fdialog, result):
             try:
                 folder = fdialog.select_folder_finish(result)
-            except GLib.Error:
+            except GLib.Error as error:
+                self.status_label.set_label(
+                    f"Eroare la deschiderea dialogului: {error.message}"
+                )
                 return
             if folder is not None and folder.get_path() is not None:
                 self.open_folder(Path(folder.get_path()))

@@ -14,26 +14,36 @@ class NoteCard(Gtk.Box):
         self.vy = 0.0
         self._drag_start_vx = 0.0
         self._drag_start_vy = 0.0
+        self._moving = False
+        self._connecting = False
         self.add_css_class("note-card")
         self.set_size_request(300, 240)
 
-        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        header.set_margin_start(12)
-        header.set_margin_end(6)
-        header.set_margin_top(8)
-        header.append(Gtk.Label(label="⠿"))
+        self.header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.header.set_margin_start(12)
+        self.header.set_margin_end(6)
+        self.header.set_margin_top(8)
+        self.header.append(Gtk.Label(label="⠿"))
         self.title_entry = Gtk.Entry()
         self.title_entry.set_text(title)
         self.title_entry.set_hexpand(True)
         self.title_entry.add_css_class("note-title")
-        header.append(self.title_entry)
-        self.append(header)
+        self.header.append(self.title_entry)
+        self.append(self.header)
 
-        drag = Gtk.GestureDrag()
-        drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-        drag.connect("drag-begin", self._on_drag_begin)
-        drag.connect("drag-update", self._on_drag)
-        header.add_controller(drag)
+        header_drag = Gtk.GestureDrag()
+        header_drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        header_drag.connect("drag-begin", self._on_header_drag_begin)
+        header_drag.connect("drag-update", self._on_header_drag)
+        header_drag.connect("drag-end", self._on_header_drag_end)
+        self.header.add_controller(header_drag)
+
+        card_drag = Gtk.GestureDrag()
+        card_drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        card_drag.connect("drag-begin", self._on_card_drag_begin)
+        card_drag.connect("drag-update", self._on_card_drag)
+        card_drag.connect("drag-end", self._on_card_drag_end)
+        self.add_controller(card_drag)
 
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -48,20 +58,39 @@ class NoteCard(Gtk.Box):
         scroll.set_child(self.text_view)
         self.append(scroll)
 
-    def _on_drag_begin(self, gesture, x, y):
-        if self.canvas is not None and self.canvas.connect_mode:
+    def _on_header_drag_begin(self, gesture, x, y):
+        if self.canvas is None or self.canvas.connect_mode:
             return
         self._drag_start_vx = self.vx
         self._drag_start_vy = self.vy
+        self._moving = True
         gesture.set_state(Gtk.EventSequenceState.CLAIMED)
 
-    def _on_drag(self, gesture, dx, dy):
-        if self.canvas is not None and self.canvas.connect_mode:
+    def _on_header_drag(self, gesture, dx, dy):
+        if not self._moving or self.canvas is None:
             return
         self.vx = self._drag_start_vx + dx
         self.vy = self._drag_start_vy + dy
-        if self.canvas is not None:
-            self.canvas.move_item(self)
+        self.canvas.move_item(self)
+
+    def _on_header_drag_end(self, gesture, velocity_x, velocity_y):
+        self._moving = False
+
+    def _on_card_drag_begin(self, gesture, x, y):
+        if self.canvas is None or not self.canvas.connect_mode:
+            return
+        self._connecting = True
+        self.canvas.begin_connection(self, x, y)
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+
+    def _on_card_drag(self, gesture, dx, dy):
+        if self._connecting and self.canvas is not None:
+            self.canvas.update_connection(dx, dy)
+
+    def _on_card_drag_end(self, gesture, velocity_x, velocity_y):
+        if self._connecting and self.canvas is not None:
+            self.canvas.end_connection()
+        self._connecting = False
 
     def get_body(self):
         buf = self.text_view.get_buffer()

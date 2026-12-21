@@ -57,13 +57,6 @@ class Canvas(Gtk.Fixed):
         scroll.connect("scroll", self._on_scroll)
         self.add_controller(scroll)
 
-        connect = Gtk.GestureDrag()
-        connect.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-        connect.connect("drag-begin", self._on_connect_begin)
-        connect.connect("drag-update", self._on_connect_update)
-        connect.connect("drag-end", self._on_connect_end)
-        self.add_controller(connect)
-
     def add_item(self, item, vx, vy):
         item.canvas = self
         item.vx = vx
@@ -177,27 +170,22 @@ class Canvas(Gtk.Fixed):
         self.current_stroke = None
         self.edges_area.queue_draw()
 
-    def _on_connect_begin(self, gesture, x, y):
-        if not self.connect_mode:
-            return
-        item = self.get_item_at(x, y)
-        if item is None:
-            return
-        self._connect_start_x = x
-        self._connect_start_y = y
+    def begin_connection(self, item, x, y):
         self.pending_from = item.item_id
-        self.pending_x = x
-        self.pending_y = y
+        self._connect_start_x = item.vx - self.origin_x + x
+        self._connect_start_y = item.vy - self.origin_y + y
+        self.pending_x = self._connect_start_x
+        self.pending_y = self._connect_start_y
         self.edges_area.queue_draw()
 
-    def _on_connect_update(self, gesture, dx, dy):
+    def update_connection(self, dx, dy):
         if self.pending_from is None:
             return
         self.pending_x = self._connect_start_x + dx
         self.pending_y = self._connect_start_y + dy
         self.edges_area.queue_draw()
 
-    def _on_connect_end(self, gesture, velocity_x, velocity_y):
+    def end_connection(self):
         if self.pending_from is None:
             return
         target = self.get_item_at(self.pending_x, self.pending_y)
