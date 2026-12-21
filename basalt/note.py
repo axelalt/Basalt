@@ -6,9 +6,9 @@ from gi.repository import Gtk
 
 
 class NoteCard(Gtk.Box):
-    def __init__(self, note_id, title, body):
+    def __init__(self, item_id, title, body):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
-        self.note_id = note_id
+        self.item_id = item_id
         self.canvas = None
         self.vx = 0.0
         self.vy = 0.0
@@ -45,10 +45,12 @@ class NoteCard(Gtk.Box):
         self.append(scroll)
 
     def _on_drag(self, gesture, dx, dy):
+        if self.canvas is not None and self.canvas.connect_mode:
+            return
         self.vx += dx
         self.vy += dy
         if self.canvas is not None:
-            self.canvas.move_note(self)
+            self.canvas.move_item(self)
 
     def get_body(self):
         buf = self.text_view.get_buffer()

@@ -1,4 +1,7 @@
 import json
+import mimetypes
+import shutil
+import uuid
 from pathlib import Path
 
 
@@ -9,7 +12,7 @@ class ProjectStorage:
     def load(self):
         layout_file = self.folder / "layout.json"
         if not layout_file.exists():
-            return []
+            return {"notes": [], "files": [], "edges": []}
         data = json.loads(layout_file.read_text(encoding="utf-8"))
         notes = []
         for item in data.get("notes", []):
@@ -24,27 +27,61 @@ class ProjectStorage:
                     "body": body,
                 }
             )
-        return notes
+        files = [
+            {
+                "id": item["id"],
+                "file": item["file"],
+                "kind": item.get("kind", "file"),
+                "x": item.get("x", 0),
+                "y": item.get("y", 0),
+            }
+            for item in data.get("files", [])
+        ]
+        edges = [
+            {
+                "id": item.get("id", "edge-" + uuid.uuid4().hex[:8]),
+                "from": item["from"],
+                "to": item["to"],
+            }
+            for item in data.get("edges", [])
+        ]
+        return {"notes": notes, "files": files, "edges": edges}
 
-    def save(self, notes):
+    def save(self, notes, files, edges):
         notes_dir = self.folder / "notes"
         notes_dir.mkdir(parents=True, exist_ok=True)
-        layout = {"notes": []}
+        layout = {"notes": [], "files": [], "edges": edges}
         for note in notes:
             filename = note["id"] + ".md"
             content = f"# {note['title']}\n\n{note['body']}".rstrip() + "\n"
             (notes_dir / filename).write_text(content, encoding="utf-8")
             layout["notes"].append(
-                {
-                    "id": note["id"],
-                    "file": filename,
-                    "x": note["x"],
-                    "y": note["y"],
-                }
+                {"id": note["id"], "file": filename, "x": note["x"], "y": note["y"]}
             )
+        layout["files"] = [
+            {
+                "id": item["id"],
+                "file": item["file"],
+                "kind": item["kind"],
+                "x": item["x"],
+                "y": item["y"],
+            }
+            for item in files
+        ]
         (self.folder / "layout.json").write_text(
             json.dumps(layout, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
+
+    def import_file(self, src):
+        src = Path(src)
+        file_id = "file-" + uuid.uuid4().hex[:8]
+        mime, _ = mimetypes.guess_type(src.name)
+        kind = "image" if mime and mime.startswith("image/") else "file"
+        dest_name = f"{file_id}-{src.name}"
+        files_dir = self.folder / "files"
+        files_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, files_dir / dest_name)
+        return {"id": file_id, "file": dest_name, "kind": kind}
 
     @staticmethod
     def _read_note(path):
