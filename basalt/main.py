@@ -120,6 +120,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.set_resizable(True)
         self.storage = None
         self.current_archive = None
+        self._archive_named = False
         self.working_folder = None
         self.file_browser_visible = False
         self.current_note_id = None
@@ -128,6 +129,8 @@ class BasaltWindow(Adw.ApplicationWindow):
         self._restoring = False
         self._undo_stack = []
         self._redo_stack = []
+        self._save_dialog = None
+        self._save_name_entry = None
 
         layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.set_content(layout)
@@ -149,8 +152,9 @@ class BasaltWindow(Adw.ApplicationWindow):
             "Salvează canvasul curent și deschide unul gol într-un folder nou"
         )
         new_canvas_button.connect("clicked", lambda *_: self.new_canvas())
-        save_button = Gtk.Button(label="Salvează")
-        save_button.connect("clicked", lambda *_: self.save())
+        self.save_button = Gtk.Button(label="Salvează")
+        self.save_button.set_tooltip_text("Salvează canvasul (Ctrl+S)")
+        self.save_button.connect("clicked", lambda *_: self.request_save())
         self.connect_button = Gtk.ToggleButton(label="Legătură")
         self.connect_button.connect("toggled", self._on_connect_toggled)
         self.pan_button = Gtk.ToggleButton(label="Mută")
@@ -169,7 +173,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         header.pack_end(self.background_button)
         header.pack_end(self.connect_button)
         header.pack_end(self.pan_button)
-        header.pack_end(save_button)
+        header.pack_end(self.save_button)
         header.pack_end(open_button)
         header.pack_end(self.home_button)
         header.pack_end(self.close_note_button)
@@ -495,7 +499,7 @@ class BasaltWindow(Adw.ApplicationWindow):
             self.add_note()
             return True
         if control and keyval in (Gdk.KEY_s, Gdk.KEY_S):
-            self.save()
+            self.request_save()
             return True
         if control and keyval in (Gdk.KEY_z, Gdk.KEY_Z):
             if shift:
@@ -739,6 +743,8 @@ class BasaltWindow(Adw.ApplicationWindow):
         if current:
             self.canvas.clear()
             self.storage = None
+            self.current_archive = None
+            self._archive_named = False
             self.current_note_id = None
         ProjectStorage(folder).delete_project()
         self.unregister_canvas(folder)
@@ -780,6 +786,7 @@ class BasaltWindow(Adw.ApplicationWindow):
             self.canvas.clear()
             self.storage = None
             self.current_archive = None
+            self._archive_named = False
             self.current_note_id = None
         if archive.suffix == ".basalt":
             if archive.exists():
@@ -824,6 +831,7 @@ class BasaltWindow(Adw.ApplicationWindow):
                     if not has_content
                     else base / f"canvas-{uuid.uuid4().hex[:8]}.basalt"
                 )
+                self._archive_named = False
                 self.storage = ProjectStorage(work)
                 self.subtitle.set_subtitle(str(self.current_archive))
         return self.storage
@@ -863,6 +871,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         work = Path(tempfile.mkdtemp(prefix="basalt-"))
         self.working_folder = work
         self.current_archive = archive
+        self._archive_named = False
         self.storage = ProjectStorage(work)
         self.current_note_id = None
         self.file_browser_visible = False
@@ -1177,6 +1186,7 @@ class BasaltWindow(Adw.ApplicationWindow):
                 self.ensure_storage()
             self.save()
         self.current_archive = None
+        self._archive_named = False
         self.working_folder = path
         self.storage = ProjectStorage(path)
         self.current_note_id = note_id
@@ -1191,12 +1201,100 @@ class BasaltWindow(Adw.ApplicationWindow):
         work, storage = open_archive_data(path)
         self.working_folder = work
         self.current_archive = path
+        self._archive_named = True
         self.storage = storage
         self.current_note_id = note_id
         self._open_loaded(path, note_id)
 
-    def save(self):
+    def _archive_from_name(self, name, base):
+        name = name.strip()
+        if name.lower().endswith(".basalt"):
+            name = name[:-7]
+        name = re.sub(r'[\\/:*?"<>|]', "_", name).strip(" .")
+        if not name:
+            return None
+        return Path(base) / f"{name}.basalt"
+
+    def _prompt_canvas_name(self):
+        if self._save_dialog is not None:
+            return
+        base = (
+            self.current_archive.parent
+            if self.current_archive is not None
+            else default_project_folder()
+        )
+        base.mkdir(parents=True, exist_ok=True)
+        dialog = Gtk.Dialog(
+            title="Salvează canvasul",
+            transient_for=self,
+            modal=True,
+        )
+        dialog.add_buttons(
+            "Anulează",
+            Gtk.ResponseType.CANCEL,
+            "Salvează",
+            Gtk.ResponseType.OK,
+        )
+        dialog.set_default_response(Gtk.ResponseType.OK)
+        entry = Gtk.Entry()
+        entry.set_placeholder_text("Nume canvas")
+        entry.set_activates_default(True)
+        suggested_name = "Canvas nou"
+        if self.current_archive is not None:
+            stem = self.current_archive.stem
+            if not re.fullmatch(r"canvas-[0-9a-f]{8}", stem):
+                suggested_name = stem
+        entry.set_text(suggested_name)
+        entry.select_region(0, -1)
+        content = dialog.get_content_area()
+        content.set_spacing(6)
+        content.set_margin_top(12)
+        content.set_margin_bottom(12)
+        content.set_margin_start(12)
+        content.set_margin_end(12)
+        content.append(entry)
+        self._save_dialog = dialog
+        self._save_name_entry = entry
+
+        def on_response(d, response_id):
+            if response_id == Gtk.ResponseType.OK:
+                archive = self._archive_from_name(entry.get_text(), base)
+                if archive is None:
+                    self.status_label.set_label("Introdu un nume valid pentru canvas.")
+                    return
+                if archive.exists() and archive != self.current_archive:
+                    self.status_label.set_label(
+                        f"Există deja canvasul {archive.name}. Alege alt nume."
+                    )
+                    return
+                self._save_dialog = None
+                self._save_name_entry = None
+                d.destroy()
+                self.save(archive_path=archive)
+                return
+            self._save_dialog = None
+            self._save_name_entry = None
+            d.destroy()
+            self.status_label.set_label("Salvare anulată.")
+
+        dialog.connect("response", on_response)
+        dialog.present()
+
+    def request_save(self):
+        if (
+            self._archive_named
+            and self.current_archive is not None
+            and self.current_archive.exists()
+        ):
+            self.save(archive_path=self.current_archive)
+            return
+        self._prompt_canvas_name()
+
+    def save(self, archive_path=None):
         self.ensure_storage()
+        if archive_path is not None:
+            self.current_archive = Path(archive_path)
+            self._archive_named = True
         auto_counter = 0
         for item in self.canvas.items.values():
             if isinstance(item, NoteCard):
@@ -1255,6 +1353,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         )
         if self.current_archive is not None:
             create_archive(self.current_archive, self.storage.folder)
+            self.subtitle.set_subtitle(str(self.current_archive))
         for item in self.canvas.items.values():
             if isinstance(item, NoteCard):
                 item._last_title = item.title_entry.get_text()
