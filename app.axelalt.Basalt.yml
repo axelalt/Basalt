@@ -1,0 +1,58 @@
+app-id: app.axelalt.Basalt
+runtime: org.gnome.Platform
+runtime-version: "47"
+sdk: org.gnome.Sdk
+command: basalt
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=x11
+  - --device=dri
+  - --filesystem=host
+
+modules:
+  - name: pycairo
+    buildsystem: meson
+    config-opts:
+      - -Dtests=false
+    sources:
+      - type: archive
+        url: https://files.pythonhosted.org/packages/19/4f/0d48a017090d4527e921d6892bc550ae869902e67859fc960f8fe63a9094/pycairo-1.26.1.tar.gz
+        sha256: a11b999ce55b798dbf13516ab038e0ce8b6ec299b208d7c4e767a6f7e68e8430
+
+  - name: pygobject
+    buildsystem: meson
+    config-opts:
+      - -Dtests=false
+      - -Dpycairo=enabled
+    sources:
+      - type: archive
+        url: https://files.pythonhosted.org/packages/2b/58/d34e67a79631177e3c08e7d02b5165147f590171f2cae6769502af5f7f7e/pygobject-3.50.0.tar.gz
+        sha256: 4500ad3dbf331773d8dedf7212544c999a76fc96b63a91b3dcac1e5925a1d103
+
+  - name: basalt
+    buildsystem: simple
+    build-commands:
+      - |
+        PYVER=$(python3 -c 'import sys; print(f"python{sys.version_info.major}.{sys.version_info.minor}")')
+        install -d "/app/lib/$PYVER/site-packages"
+        cp -R basalt "/app/lib/$PYVER/site-packages/"
+        install -D -m 644 app.axelalt.Basalt.desktop /app/share/applications/app.axelalt.Basalt.desktop
+        install -D -m 644 LICENSE /app/share/licenses/app.axelalt.Basalt/LICENSE
+        install -d /app/bin
+        cat > /app/bin/basalt <<'WRAPPER'
+        #!/bin/sh
+        PYVER=$(python3 -c 'import sys; print(f"python{sys.version_info.major}.{sys.version_info.minor}")')
+        for site in "/app/lib/$PYVER/site-packages" /app/lib/*/"$PYVER"/site-packages; do
+          if [ -d "$site" ]; then
+            PYTHONPATH="$site${PYTHONPATH:+:$PYTHONPATH}"
+          fi
+        done
+        export PYTHONPATH
+        exec python3 -m basalt "$@"
+        WRAPPER
+        chmod +x /app/bin/basalt
+    sources:
+      - type: dir
+        path: .

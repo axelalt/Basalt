@@ -46,6 +46,20 @@ furnizează acel modul.
 python3 -m basalt
 ```
 
+## Flatpak
+
+Manifestul Flatpak este `app.axelalt.Basalt.yml`, iar fișierul desktop este
+`app.axelalt.Basalt.desktop`. Construiește și rulează local cu:
+
+```bash
+flatpak-builder --user --install --force-clean build-dir app.axelalt.Basalt.yml
+flatpak run app.axelalt.Basalt
+```
+
+Manifestul folosește runtime GNOME 47 și include PyGObject și pycairo.
+Permisiunea `--filesystem=host` este necesară pentru drag & drop și deschiderea
+arbitrară a fișierelor locale; revizuiește permisiunile înainte de instalare.
+
 ## Project folder layout
 
 ```
