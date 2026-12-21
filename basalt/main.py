@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import sys
 import uuid
 from pathlib import Path
@@ -627,16 +628,31 @@ class BasaltWindow(Adw.ApplicationWindow):
 
     def save(self):
         self.ensure_storage()
+        auto_counter = 0
+        for item in self.canvas.items.values():
+            if isinstance(item, NoteCard):
+                match = re.fullmatch(
+                    r"Notă nouă (\d+)", item.title_entry.get_text().strip(), flags=re.IGNORECASE
+                )
+                if match:
+                    auto_counter = max(auto_counter, int(match.group(1)))
         notes = []
         files = []
         for item in self.canvas.items.values():
             if isinstance(item, NoteCard):
+                title = item.title_entry.get_text().strip()
+                if re.fullmatch(r"Notă nouă", title, flags=re.IGNORECASE):
+                    auto_counter += 1
+                    title = f"Notă nouă {auto_counter}"
+                    item.title_entry.set_text(title)
+                elif not title:
+                    title = "Fără titlu"
                 notes.append(
                     {
                         "id": item.item_id,
                         "x": item.vx,
                         "y": item.vy,
-                        "title": item.title_entry.get_text().strip() or "Fără titlu",
+                        "title": title,
                         "body": item.get_body(),
                         "color": item.color,
                         "attachments": item.attachments,

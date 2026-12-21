@@ -265,6 +265,14 @@ class Canvas(Gtk.Fixed):
     def _on_press(self, gesture, n_press, x, y):
         if self._press_mode is not None:
             return
+        if bool(gesture.get_current_event_state() & Gdk.ModifierType.SHIFT_MASK):
+            self._press_start_x = x
+            self._press_start_y = y
+            self._press_mode = "pan"
+            self._pan_origin_x = self.origin_x
+            self._pan_origin_y = self.origin_y
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            return
         item = self.get_item_at(x, y)
         if item is not None and getattr(item, "path", None) and n_press >= 2:
             uri = GLib.filename_to_uri(str(item.path))
