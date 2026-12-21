@@ -101,11 +101,23 @@ class NoteCard(Gtk.Box):
         if attachment.get("kind") == "image":
             picture = self._load_image(path)
             if picture is not None:
+                click = Gtk.GestureClick()
+                click.set_button(Gdk.BUTTON_PRIMARY)
+                click.connect("released", self._on_image_clicked, path)
+                picture.add_controller(click)
                 return picture
         name = attachment.get("name") or attachment["file"]
         button = Gtk.LinkButton.new_with_label(GLib.filename_to_uri(str(path)), name)
         button.set_tooltip_text(str(path))
         return button
+
+    def _on_image_clicked(self, gesture, n_press, x, y, path):
+        self._open_path(path)
+
+    def _open_path(self, path):
+        root = self.get_root()
+        if root is not None:
+            Gtk.show_uri(root, GLib.filename_to_uri(str(path)), Gdk.CURRENT_TIME)
 
     def _load_image(self, path):
         try:
@@ -122,6 +134,7 @@ class NoteCard(Gtk.Box):
             picture = Gtk.Picture.new_for_paintable(Gdk.Texture.new_for_pixbuf(pixbuf))
             picture.set_content_fit(Gtk.ContentFit.CONTAIN)
             picture.set_can_shrink(True)
+            picture.set_can_target(True)
             return picture
         except GLib.Error:
             return None

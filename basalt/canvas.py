@@ -7,7 +7,7 @@ gi.require_version("Gdk", "4.0")
 
 from gi.repository import Gdk, GLib, Gtk
 
-from .color import rgba_to_hex
+from .color import hex_to_rgba, rgba_to_hex
 
 
 class Canvas(Gtk.Fixed):
@@ -24,6 +24,10 @@ class Canvas(Gtk.Fixed):
         self.connect_mode = False
         self.background_rgba = None
         self.background_hex = None
+        self.stroke_rgba = None
+        self.stroke_hex = None
+        self.edge_rgba = None
+        self.edge_hex = None
         self.pending_from = None
         self.pending_x = 0.0
         self.pending_y = 0.0
@@ -90,6 +94,10 @@ class Canvas(Gtk.Fixed):
         self._press_item = None
         self.origin_x = 0.0
         self.origin_y = 0.0
+        self.stroke_rgba = None
+        self.stroke_hex = None
+        self.edge_rgba = None
+        self.edge_hex = None
         self.edges_area.queue_draw()
 
     def delete_item(self, item):
@@ -113,6 +121,16 @@ class Canvas(Gtk.Fixed):
         self.background_hex = rgba_to_hex(rgba) if rgba is not None else None
         self.edges_area.queue_draw()
 
+    def set_stroke_color(self, rgba):
+        self.stroke_rgba = rgba
+        self.stroke_hex = rgba_to_hex(rgba) if rgba is not None else None
+        self.edges_area.queue_draw()
+
+    def set_edge_color(self, rgba):
+        self.edge_rgba = rgba
+        self.edge_hex = rgba_to_hex(rgba) if rgba is not None else None
+        self.edges_area.queue_draw()
+
     def set_connect_mode(self, active):
         self.connect_mode = active
         self.pending_from = None
@@ -126,7 +144,12 @@ class Canvas(Gtk.Fixed):
                 self.edges_area.queue_draw()
                 return
         self.edges.append(
-            {"id": "edge-" + uuid.uuid4().hex[:8], "from": from_id, "to": to_id}
+            {
+                "id": "edge-" + uuid.uuid4().hex[:8],
+                "from": from_id,
+                "to": to_id,
+                "color": self.edge_hex,
+            }
         )
         self.edges_area.queue_draw()
 
@@ -224,6 +247,7 @@ class Canvas(Gtk.Fixed):
                     return
                 self.current_stroke = {
                     "id": "stroke-" + uuid.uuid4().hex[:8],
+                    "color": self.stroke_hex,
                     "points": [
                         [self._press_start_x + self.origin_x, self._press_start_y + self.origin_y]
                     ],
@@ -271,13 +295,15 @@ class Canvas(Gtk.Fixed):
             item.vy - self.origin_y + item.get_height() / 2,
         )
 
-    def _set_ink_color(self, area, cr, alpha):
-        get_color = getattr(area, "get_color", None)
-        if get_color is not None:
-            color = get_color()
-            cr.set_source_rgba(color.red, color.green, color.blue, alpha)
+    def _set_ink_color(self, cr, rgba, alpha):
+        if rgba is not None:
+            cr.set_source_rgba(rgba.red, rgba.green, rgba.blue, alpha)
         else:
             cr.set_source_rgba(0.45, 0.45, 0.45, alpha)
+
+    def _item_color(self, item):
+        value = item.get("color")
+        return hex_to_rgba(value) if value else None
 
     def _draw_stroke(self, cr, points):
         if not points:
@@ -304,7 +330,6 @@ class Canvas(Gtk.Fixed):
             )
             cr.paint()
         cr.set_line_width(2.0)
-        self._set_ink_color(area, cr, 0.6)
         for edge in self.edges:
             source = self.items.get(edge["from"])
             target = self.items.get(edge["to"])
@@ -312,6 +337,7 @@ class Canvas(Gtk.Fixed):
                 continue
             ax, ay = self._center(source)
             bx, by = self._center(target)
+            self._set_ink_color(cr, self._item_color(edge), 0.6)
             cr.move_to(ax, ay)
             cr.line_to(bx, by)
             cr.stroke()
@@ -319,14 +345,16 @@ class Canvas(Gtk.Fixed):
             source = self.items.get(self.pending_from)
             if source is not None:
                 ax, ay = self._center(source)
+                self._set_ink_color(cr, self.edge_rgba, 0.6)
                 cr.set_dash([6, 4], 0)
                 cr.move_to(ax, ay)
                 cr.line_to(self.pending_x, self.pending_y)
                 cr.stroke()
                 cr.set_dash([], 0)
         cr.set_line_width(2.5)
-        self._set_ink_color(area, cr, 0.9)
         for stroke in self.strokes:
+            self._set_ink_color(cr, self._item_color(stroke), 0.9)
             self._draw_stroke(cr, stroke["points"])
         if self.current_stroke is not None:
+            self._set_ink_color(cr, self.stroke_rgba, 0.9)
             self._draw_stroke(cr, self.current_stroke["points"])

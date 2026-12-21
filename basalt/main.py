@@ -136,7 +136,18 @@ class BasaltWindow(Adw.ApplicationWindow):
         bottom.set_margin_bottom(6)
         self.status_label = Gtk.Label(label=DEFAULT_HINT)
         self.status_label.set_xalign(0)
+        self.status_label.set_hexpand(True)
         bottom.append(self.status_label)
+        self.stroke_color_button = Gtk.Button(label="Culoare desen")
+        self.stroke_color_button.set_tooltip_text("Culoarea desenului")
+        self.stroke_color_button.add_css_class("flat")
+        self.stroke_color_button.connect("clicked", self._on_stroke_color_clicked)
+        bottom.append(self.stroke_color_button)
+        self.edge_color_button = Gtk.Button(label="Culoare legătură")
+        self.edge_color_button.set_tooltip_text("Culoarea legăturilor")
+        self.edge_color_button.add_css_class("flat")
+        self.edge_color_button.connect("clicked", self._on_edge_color_clicked)
+        bottom.append(self.edge_color_button)
         layout.append(bottom)
 
         load_css()
@@ -306,6 +317,39 @@ class BasaltWindow(Adw.ApplicationWindow):
         dialog.connect("response", on_response)
         dialog.present()
 
+    def _on_stroke_color_clicked(self, button):
+        self._open_ink_color_dialog(
+            "Culoare desen",
+            self.canvas.stroke_rgba,
+            self.canvas.set_stroke_color,
+            "Culoarea desenului schimbată",
+        )
+
+    def _on_edge_color_clicked(self, button):
+        self._open_ink_color_dialog(
+            "Culoare legătură",
+            self.canvas.edge_rgba,
+            self.canvas.set_edge_color,
+            "Culoarea legăturilor schimbată",
+        )
+
+    def _open_ink_color_dialog(self, title, current, setter, message):
+        dialog = Gtk.ColorChooserDialog.new(title, self)
+        dialog.set_modal(True)
+        if current is not None:
+            dialog.set_property("rgba", current)
+        self._ink_color_dialog = dialog
+
+        def on_response(d, response_id):
+            if response_id in (Gtk.ResponseType.OK, Gtk.ResponseType.ACCEPT):
+                setter(d.get_rgba())
+                self.status_label.set_label(message + " — apasă Salvează pentru a păstra.")
+            d.destroy()
+            self._ink_color_dialog = None
+
+        dialog.connect("response", on_response)
+        dialog.present()
+
     def _on_connect_toggled(self, button):
         active = button.get_active()
         self.canvas.set_connect_mode(active)
@@ -343,6 +387,10 @@ class BasaltWindow(Adw.ApplicationWindow):
             self.canvas.set_background(hex_to_rgba(background))
         else:
             self.canvas.set_background(None)
+        stroke_color = data.get("stroke_color")
+        self.canvas.set_stroke_color(hex_to_rgba(stroke_color) if stroke_color else None)
+        edge_color = data.get("edge_color")
+        self.canvas.set_edge_color(hex_to_rgba(edge_color) if edge_color else None)
         self.canvas.edges_area.queue_draw()
         self.subtitle.set_subtitle(str(path))
         self.status_label.set_label(
@@ -377,7 +425,13 @@ class BasaltWindow(Adw.ApplicationWindow):
                     }
                 )
         self.storage.save(
-            notes, files, self.canvas.edges, self.canvas.strokes, self.canvas.background_hex
+            notes,
+            files,
+            self.canvas.edges,
+            self.canvas.strokes,
+            self.canvas.background_hex,
+            self.canvas.stroke_hex,
+            self.canvas.edge_hex,
         )
         self.status_label.set_label(
             f"Salvat în {self.storage.folder} — {len(self.canvas.items)} elemente"

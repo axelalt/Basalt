@@ -44,11 +44,16 @@ class ProjectStorage:
                 "id": item.get("id", "edge-" + uuid.uuid4().hex[:8]),
                 "from": item["from"],
                 "to": item["to"],
+                "color": item.get("color"),
             }
             for item in data.get("edges", [])
         ]
         strokes = [
-            {"id": item.get("id", "stroke-" + uuid.uuid4().hex[:8]), "points": item["points"]}
+            {
+                "id": item.get("id", "stroke-" + uuid.uuid4().hex[:8]),
+                "points": item["points"],
+                "color": item.get("color"),
+            }
             for item in data.get("strokes", [])
         ]
         return {
@@ -57,9 +62,11 @@ class ProjectStorage:
             "edges": edges,
             "strokes": strokes,
             "background": data.get("background"),
+            "stroke_color": data.get("stroke_color"),
+            "edge_color": data.get("edge_color"),
         }
 
-    def save(self, notes, files, edges, strokes, background):
+    def save(self, notes, files, edges, strokes, background, stroke_color=None, edge_color=None):
         notes_dir = self.folder / "notes"
         notes_dir.mkdir(parents=True, exist_ok=True)
         layout = {
@@ -68,6 +75,8 @@ class ProjectStorage:
             "edges": edges,
             "strokes": strokes,
             "background": background,
+            "stroke_color": stroke_color,
+            "edge_color": edge_color,
         }
         for note in notes:
             filename = note["id"] + ".md"
@@ -97,6 +106,7 @@ class ProjectStorage:
             {
                 "id": stroke["id"],
                 "points": [[round(x, 1), round(y, 1)] for x, y in stroke["points"]],
+                "color": stroke.get("color"),
             }
             for stroke in strokes
         ]

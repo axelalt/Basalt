@@ -63,12 +63,29 @@ class FileCard(Gtk.Box):
             picture = Gtk.Picture.new_for_paintable(Gdk.Texture.new_for_pixbuf(pixbuf))
             picture.set_content_fit(Gtk.ContentFit.CONTAIN)
             picture.set_can_shrink(True)
+            picture.set_can_target(True)
             picture.set_margin_start(12)
             picture.set_margin_end(12)
             picture.set_margin_bottom(12)
+            click = Gtk.GestureClick()
+            click.set_button(Gdk.BUTTON_PRIMARY)
+            click.connect("pressed", self._on_preview_pressed)
+            click.connect("released", self._on_preview_released, path)
+            picture.add_controller(click)
             return picture
         except GLib.Error:
             return None
+
+    def _on_preview_pressed(self, gesture, n_press, x, y):
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+
+    def _on_preview_released(self, gesture, n_press, x, y, path):
+        self._open_path(path)
+
+    def _open_path(self, path):
+        root = self.get_root()
+        if root is not None:
+            Gtk.show_uri(root, GLib.filename_to_uri(str(path)), Gdk.CURRENT_TIME)
 
     def _icon_body(self, icon_name):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
