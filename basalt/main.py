@@ -8,8 +8,9 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
+gi.require_version("Pango", "1.0")
 
-from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
 
 try:
     import cairo  # noqa: F401
@@ -49,6 +50,8 @@ textview.note-body text {
   color: alpha(@window_fg_color, 0.6);
 }
 """
+
+WIDTH_LABELS = ["Subțire", "Medie", "Groasă"]
 
 DEFAULT_HINT = (
     "Desenează trăgând pe spațiul gol · navighează cu scroll sau butonul din mijloc "
@@ -137,6 +140,8 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.status_label = Gtk.Label(label=DEFAULT_HINT)
         self.status_label.set_xalign(0)
         self.status_label.set_hexpand(True)
+        self.status_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self.status_label.set_max_width_chars(60)
         bottom.append(self.status_label)
         self.stroke_color_button = Gtk.Button(label="Culoare desen")
         self.stroke_color_button.set_tooltip_text("Culoarea desenului")
@@ -148,6 +153,20 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.edge_color_button.add_css_class("flat")
         self.edge_color_button.connect("clicked", self._on_edge_color_clicked)
         bottom.append(self.edge_color_button)
+        self.stroke_width_button = Gtk.Button(label="Grosime desen: Medie")
+        self.stroke_width_button.set_tooltip_text(
+            "Ciclează grosimea desenului: Subțire, Medie, Groasă"
+        )
+        self.stroke_width_button.add_css_class("flat")
+        self.stroke_width_button.connect("clicked", self._on_stroke_width_clicked)
+        bottom.append(self.stroke_width_button)
+        self.edge_width_button = Gtk.Button(label="Grosime legătură: Medie")
+        self.edge_width_button.set_tooltip_text(
+            "Ciclează grosimea legăturilor: Subțire, Medie, Groasă"
+        )
+        self.edge_width_button.add_css_class("flat")
+        self.edge_width_button.connect("clicked", self._on_edge_width_clicked)
+        bottom.append(self.edge_width_button)
         layout.append(bottom)
 
         load_css()
@@ -350,6 +369,26 @@ class BasaltWindow(Adw.ApplicationWindow):
         dialog.connect("response", on_response)
         dialog.present()
 
+    def _on_stroke_width_clicked(self, button):
+        index = (self.canvas.stroke_width_index + 1) % len(WIDTH_LABELS)
+        self.canvas.set_stroke_width_index(index)
+        self._update_width_buttons()
+        self.status_label.set_label(f"Grosimea desenului: {WIDTH_LABELS[index]}")
+
+    def _on_edge_width_clicked(self, button):
+        index = (self.canvas.edge_width_index + 1) % len(WIDTH_LABELS)
+        self.canvas.set_edge_width_index(index)
+        self._update_width_buttons()
+        self.status_label.set_label(f"Grosimea legăturilor: {WIDTH_LABELS[index]}")
+
+    def _update_width_buttons(self):
+        self.stroke_width_button.set_label(
+            f"Grosime desen: {WIDTH_LABELS[self.canvas.stroke_width_index]}"
+        )
+        self.edge_width_button.set_label(
+            f"Grosime legătură: {WIDTH_LABELS[self.canvas.edge_width_index]}"
+        )
+
     def _on_connect_toggled(self, button):
         active = button.get_active()
         self.canvas.set_connect_mode(active)
@@ -391,6 +430,9 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.canvas.set_stroke_color(hex_to_rgba(stroke_color) if stroke_color else None)
         edge_color = data.get("edge_color")
         self.canvas.set_edge_color(hex_to_rgba(edge_color) if edge_color else None)
+        self.canvas.set_stroke_width_index(data.get("stroke_width_index", 1))
+        self.canvas.set_edge_width_index(data.get("edge_width_index", 1))
+        self._update_width_buttons()
         self.canvas.edges_area.queue_draw()
         self.subtitle.set_subtitle(str(path))
         self.status_label.set_label(
@@ -432,6 +474,8 @@ class BasaltWindow(Adw.ApplicationWindow):
             self.canvas.background_hex,
             self.canvas.stroke_hex,
             self.canvas.edge_hex,
+            self.canvas.stroke_width_index,
+            self.canvas.edge_width_index,
         )
         self.status_label.set_label(
             f"Salvat în {self.storage.folder} — {len(self.canvas.items)} elemente"

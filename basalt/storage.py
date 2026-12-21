@@ -45,6 +45,7 @@ class ProjectStorage:
                 "from": item["from"],
                 "to": item["to"],
                 "color": item.get("color"),
+                "width": item.get("width"),
             }
             for item in data.get("edges", [])
         ]
@@ -53,6 +54,7 @@ class ProjectStorage:
                 "id": item.get("id", "stroke-" + uuid.uuid4().hex[:8]),
                 "points": item["points"],
                 "color": item.get("color"),
+                "width": item.get("width"),
             }
             for item in data.get("strokes", [])
         ]
@@ -64,9 +66,22 @@ class ProjectStorage:
             "background": data.get("background"),
             "stroke_color": data.get("stroke_color"),
             "edge_color": data.get("edge_color"),
+            "stroke_width_index": data.get("stroke_width_index", 1),
+            "edge_width_index": data.get("edge_width_index", 1),
         }
 
-    def save(self, notes, files, edges, strokes, background, stroke_color=None, edge_color=None):
+    def save(
+        self,
+        notes,
+        files,
+        edges,
+        strokes,
+        background,
+        stroke_color=None,
+        edge_color=None,
+        stroke_width_index=1,
+        edge_width_index=1,
+    ):
         notes_dir = self.folder / "notes"
         notes_dir.mkdir(parents=True, exist_ok=True)
         layout = {
@@ -77,6 +92,8 @@ class ProjectStorage:
             "background": background,
             "stroke_color": stroke_color,
             "edge_color": edge_color,
+            "stroke_width_index": stroke_width_index,
+            "edge_width_index": edge_width_index,
         }
         for note in notes:
             filename = note["id"] + ".md"
@@ -107,6 +124,7 @@ class ProjectStorage:
                 "id": stroke["id"],
                 "points": [[round(x, 1), round(y, 1)] for x, y in stroke["points"]],
                 "color": stroke.get("color"),
+                "width": stroke.get("width"),
             }
             for stroke in strokes
         ]

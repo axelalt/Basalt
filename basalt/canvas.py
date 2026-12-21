@@ -1,3 +1,4 @@
+import math
 import uuid
 
 import gi
@@ -8,6 +9,9 @@ gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, GLib, Gtk
 
 from .color import hex_to_rgba, rgba_to_hex
+
+STROKE_WIDTHS = [1.5, 2.5, 4.5]
+EDGE_WIDTHS = [1.0, 2.0, 3.5]
 
 
 class Canvas(Gtk.Fixed):
@@ -28,6 +32,8 @@ class Canvas(Gtk.Fixed):
         self.stroke_hex = None
         self.edge_rgba = None
         self.edge_hex = None
+        self.stroke_width_index = 1
+        self.edge_width_index = 1
         self.pending_from = None
         self.pending_x = 0.0
         self.pending_y = 0.0
@@ -98,6 +104,8 @@ class Canvas(Gtk.Fixed):
         self.stroke_hex = None
         self.edge_rgba = None
         self.edge_hex = None
+        self.stroke_width_index = 1
+        self.edge_width_index = 1
         self.edges_area.queue_draw()
 
     def delete_item(self, item):
@@ -119,6 +127,22 @@ class Canvas(Gtk.Fixed):
     def set_background(self, rgba):
         self.background_rgba = rgba
         self.background_hex = rgba_to_hex(rgba) if rgba is not None else None
+        self.edges_area.queue_draw()
+
+    @property
+    def stroke_width(self):
+        return STROKE_WIDTHS[self.stroke_width_index]
+
+    @property
+    def edge_width(self):
+        return EDGE_WIDTHS[self.edge_width_index]
+
+    def set_stroke_width_index(self, index):
+        self.stroke_width_index = max(0, min(len(STROKE_WIDTHS) - 1, int(index)))
+        self.edges_area.queue_draw()
+
+    def set_edge_width_index(self, index):
+        self.edge_width_index = max(0, min(len(EDGE_WIDTHS) - 1, int(index)))
         self.edges_area.queue_draw()
 
     def set_stroke_color(self, rgba):
@@ -149,6 +173,7 @@ class Canvas(Gtk.Fixed):
                 "from": from_id,
                 "to": to_id,
                 "color": self.edge_hex,
+                "width": self.edge_width,
             }
         )
         self.edges_area.queue_draw()
@@ -248,6 +273,7 @@ class Canvas(Gtk.Fixed):
                 self.current_stroke = {
                     "id": "stroke-" + uuid.uuid4().hex[:8],
                     "color": self.stroke_hex,
+                    "width": self.stroke_width,
                     "points": [
                         [self._press_start_x + self.origin_x, self._press_start_y + self.origin_y]
                     ],
@@ -295,6 +321,46 @@ class Canvas(Gtk.Fixed):
             item.vy - self.origin_y + item.get_height() / 2,
         )
 
+    def _rect_edge_point(self, item, toward_x, toward_y):
+        cx, cy = self._center(item)
+        dx = toward_x - cx
+        dy = toward_y - cy
+        if dx == 0 and dy == 0:
+            return cx, cy
+        half_w = max(item.get_width() / 2, 1)
+        half_h = max(item.get_height() / 2, 1)
+        scale_x = half_w / abs(dx) if dx else float("inf")
+        scale_y = half_h / abs(dy) if dy else float("inf")
+        scale = min(scale_x, scale_y)
+        return cx + dx * scale, cy + dy * scale
+
+    def _edge_endpoints(self, source, target):
+        ax, ay = self._center(source)
+        bx, by = self._center(target)
+        start = self._rect_edge_point(source, bx, by)
+        end = self._rect_edge_point(target, ax, ay)
+        return start, end
+
+    def _arrow_head_points(self, tip_x, tip_y, from_x, from_y, size=10):
+        angle = math.atan2(tip_y - from_y, tip_x - from_x)
+        return [
+            (
+                tip_x - size * math.cos(angle + offset),
+                tip_y - size * math.sin(angle + offset),
+            )
+            for offset in (-0.5, 0.5)
+        ]
+
+    def _draw_arrow_head(self, cr, tip_x, tip_y, from_x, from_y):
+        for point in self._arrow_head_points(tip_x, tip_y, from_x, from_y):
+            cr.move_to(tip_x, tip_y)
+            cr.line_to(*point)
+        cr.stroke()
+
+    def _item_width(self, item, default):
+        value = item.get("width")
+        return value if value is not None else default
+
     def _set_ink_color(self, cr, rgba, alpha):
         if rgba is not None:
             cr.set_source_rgba(rgba.red, rgba.green, rgba.blue, alpha)
@@ -329,32 +395,34 @@ class Canvas(Gtk.Fixed):
                 1.0,
             )
             cr.paint()
-        cr.set_line_width(2.0)
         for edge in self.edges:
             source = self.items.get(edge["from"])
             target = self.items.get(edge["to"])
             if source is None or target is None:
                 continue
-            ax, ay = self._center(source)
-            bx, by = self._center(target)
+            (sx, sy), (tx, ty) = self._edge_endpoints(source, target)
+            cr.set_line_width(self._item_width(edge, EDGE_WIDTHS[1]))
             self._set_ink_color(cr, self._item_color(edge), 0.6)
-            cr.move_to(ax, ay)
-            cr.line_to(bx, by)
+            cr.move_to(sx, sy)
+            cr.line_to(tx, ty)
             cr.stroke()
+            self._draw_arrow_head(cr, tx, ty, sx, sy)
         if self.pending_from is not None:
             source = self.items.get(self.pending_from)
             if source is not None:
-                ax, ay = self._center(source)
+                sx, sy = self._rect_edge_point(source, self.pending_x, self.pending_y)
+                cr.set_line_width(self.edge_width)
                 self._set_ink_color(cr, self.edge_rgba, 0.6)
                 cr.set_dash([6, 4], 0)
-                cr.move_to(ax, ay)
+                cr.move_to(sx, sy)
                 cr.line_to(self.pending_x, self.pending_y)
                 cr.stroke()
                 cr.set_dash([], 0)
-        cr.set_line_width(2.5)
         for stroke in self.strokes:
+            cr.set_line_width(self._item_width(stroke, STROKE_WIDTHS[1]))
             self._set_ink_color(cr, self._item_color(stroke), 0.9)
             self._draw_stroke(cr, stroke["points"])
         if self.current_stroke is not None:
+            cr.set_line_width(self.stroke_width)
             self._set_ink_color(cr, self.stroke_rgba, 0.9)
             self._draw_stroke(cr, self.current_stroke["points"])
