@@ -20,10 +20,6 @@ class FileCard(Gtk.Box):
         self.path = path
         self.kind = kind
         self.file_name = file_name
-        self._drag_start_vx = 0.0
-        self._drag_start_vy = 0.0
-        self._moving = False
-        self._connecting = False
         self._last_click_time = 0
         self.add_css_class("note-card")
         self.set_size_request(300, 240)
@@ -39,20 +35,6 @@ class FileCard(Gtk.Box):
         name_label.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         self.header.append(name_label)
         self.append(self.header)
-
-        header_drag = Gtk.GestureDrag()
-        header_drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-        header_drag.connect("drag-begin", self._on_header_drag_begin)
-        header_drag.connect("drag-update", self._on_header_drag)
-        header_drag.connect("drag-end", self._on_header_drag_end)
-        self.header.add_controller(header_drag)
-
-        self.card_drag = Gtk.GestureDrag()
-        self.card_drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-        self.card_drag.connect("drag-begin", self._on_card_drag_begin)
-        self.card_drag.connect("drag-update", self._on_card_drag)
-        self.card_drag.connect("drag-end", self._on_card_drag_end)
-        self._card_drag_added = False
 
         preview = self._load_preview(path) if kind == "image" else None
         if preview is not None:
@@ -114,46 +96,3 @@ class FileCard(Gtk.Box):
             Gtk.show_uri(self.get_root(), uri, Gdk.CURRENT_TIME)
         else:
             self._last_click_time = now
-
-    def set_connect_mode(self, active):
-        if active and not self._card_drag_added:
-            self.add_controller(self.card_drag)
-            self._card_drag_added = True
-        elif not active and self._card_drag_added:
-            self.remove_controller(self.card_drag)
-            self._card_drag_added = False
-            self._connecting = False
-
-    def _on_header_drag_begin(self, gesture, x, y):
-        if self.canvas is None or self.canvas.connect_mode or self._moving:
-            return
-        self._drag_start_vx = self.vx
-        self._drag_start_vy = self.vy
-        self._moving = True
-        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
-
-    def _on_header_drag(self, gesture, dx, dy):
-        if not self._moving or self.canvas is None:
-            return
-        self.vx = round(self._drag_start_vx + dx)
-        self.vy = round(self._drag_start_vy + dy)
-        self.canvas.move_item(self)
-
-    def _on_header_drag_end(self, gesture, velocity_x, velocity_y):
-        self._moving = False
-
-    def _on_card_drag_begin(self, gesture, x, y):
-        if self.canvas is None or not self.canvas.connect_mode or self._connecting:
-            return
-        self._connecting = True
-        self.canvas.begin_connection(self, x, y)
-        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
-
-    def _on_card_drag(self, gesture, dx, dy):
-        if self._connecting and self.canvas is not None:
-            self.canvas.update_connection(dx, dy)
-
-    def _on_card_drag_end(self, gesture, velocity_x, velocity_y):
-        if self._connecting and self.canvas is not None:
-            self.canvas.end_connection()
-        self._connecting = False

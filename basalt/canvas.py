@@ -23,12 +23,14 @@ class Canvas(Gtk.Fixed):
         self.pending_from = None
         self.pending_x = 0.0
         self.pending_y = 0.0
+        self._drag_mode = None
+        self._drag_item = None
+        self._drag_start_x = 0.0
+        self._drag_start_y = 0.0
+        self._drag_start_vx = 0.0
+        self._drag_start_vy = 0.0
         self._pan_origin_x = 0.0
         self._pan_origin_y = 0.0
-        self._draw_start_x = 0.0
-        self._draw_start_y = 0.0
-        self._connect_start_x = 0.0
-        self._connect_start_y = 0.0
 
         self.edges_area = Gtk.DrawingArea()
         self.edges_area.set_can_target(False)
@@ -42,13 +44,6 @@ class Canvas(Gtk.Fixed):
         pan.connect("drag-update", self._on_pan)
         self.add_controller(pan)
 
-        draw = Gtk.GestureDrag()
-        draw.set_button(Gdk.BUTTON_PRIMARY)
-        draw.connect("drag-begin", self._on_draw_begin)
-        draw.connect("drag-update", self._on_draw_update)
-        draw.connect("drag-end", self._on_draw_end)
-        self.add_controller(draw)
-
         scroll = Gtk.EventControllerScroll()
         scroll.set_flags(
             Gtk.EventControllerScrollFlags.VERTICAL
@@ -57,14 +52,19 @@ class Canvas(Gtk.Fixed):
         scroll.connect("scroll", self._on_scroll)
         self.add_controller(scroll)
 
+        drag = Gtk.GestureDrag()
+        drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        drag.connect("drag-begin", self._on_drag_begin)
+        drag.connect("drag-update", self._on_drag_update)
+        drag.connect("drag-end", self._on_drag_end)
+        self.add_controller(drag)
+
     def add_item(self, item, vx, vy):
         item.canvas = self
         item.vx = vx
         item.vy = vy
         self.items[item.item_id] = item
         self.put(item, vx - self.origin_x, vy - self.origin_y)
-        if self.connect_mode and hasattr(item, "set_connect_mode"):
-            item.set_connect_mode(True)
         self.edges_area.queue_draw()
 
     def clear(self):
@@ -75,6 +75,8 @@ class Canvas(Gtk.Fixed):
         self.strokes.clear()
         self.current_stroke = None
         self.pending_from = None
+        self._drag_mode = None
+        self._drag_item = None
         self.origin_x = 0.0
         self.origin_y = 0.0
         self.edges_area.queue_draw()
@@ -86,9 +88,6 @@ class Canvas(Gtk.Fixed):
     def set_connect_mode(self, active):
         self.connect_mode = active
         self.pending_from = None
-        for item in self.items.values():
-            if hasattr(item, "set_connect_mode"):
-                item.set_connect_mode(active)
         self.edges_area.queue_draw()
 
     def toggle_edge(self, from_id, to_id):
@@ -145,42 +144,66 @@ class Canvas(Gtk.Fixed):
             self.move_item(item)
         self.edges_area.queue_draw()
 
-    def _on_draw_begin(self, gesture, x, y):
+    def _on_drag_begin(self, gesture, x, y):
+        if self._drag_mode is not None:
+            return
+        item = self.get_item_at(x, y)
         if self.connect_mode:
+            if item is not None:
+                self._drag_mode = "connect"
+                self._drag_item = item
+                self.begin_connection(item, x, y)
+                gesture.set_state(Gtk.EventSequenceState.CLAIMED)
             return
-        if self.get_item_at(x, y) is not None:
+        if item is not None:
+            header_height = item.header.get_height() or 40
+            if y <= item.vy - self.origin_y + header_height:
+                self._drag_mode = "move"
+                self._drag_item = item
+                self._drag_start_vx = item.vx
+                self._drag_start_vy = item.vy
+                gesture.set_state(Gtk.EventSequenceState.CLAIMED)
             return
-        self._draw_start_x = x
-        self._draw_start_y = y
+        self._drag_mode = "draw"
+        self._drag_start_x = x
+        self._drag_start_y = y
         self.current_stroke = {
             "id": "stroke-" + uuid.uuid4().hex[:8],
             "points": [[x + self.origin_x, y + self.origin_y]],
         }
         self.edges_area.queue_draw()
 
-    def _on_draw_update(self, gesture, dx, dy):
-        if self.current_stroke is None:
-            return
-        x = self._draw_start_x + dx
-        y = self._draw_start_y + dy
-        self.current_stroke["points"].append(
-            [x + self.origin_x, y + self.origin_y]
-        )
-        self.edges_area.queue_draw()
+    def _on_drag_update(self, gesture, dx, dy):
+        if self._drag_mode == "move" and self._drag_item is not None:
+            self._drag_item.vx = round(self._drag_start_vx + dx)
+            self._drag_item.vy = round(self._drag_start_vy + dy)
+            self.move_item(self._drag_item)
+        elif self._drag_mode == "connect":
+            self.update_connection(dx, dy)
+        elif self._drag_mode == "draw" and self.current_stroke is not None:
+            x = self._drag_start_x + dx
+            y = self._drag_start_y + dy
+            self.current_stroke["points"].append(
+                [x + self.origin_x, y + self.origin_y]
+            )
+            self.edges_area.queue_draw()
 
-    def _on_draw_end(self, gesture, velocity_x, velocity_y):
-        if self.current_stroke is None:
-            return
-        self.strokes.append(self.current_stroke)
-        self.current_stroke = None
-        self.edges_area.queue_draw()
+    def _on_drag_end(self, gesture, velocity_x, velocity_y):
+        if self._drag_mode == "connect":
+            self.end_connection()
+        elif self._drag_mode == "draw" and self.current_stroke is not None:
+            self.strokes.append(self.current_stroke)
+            self.current_stroke = None
+            self.edges_area.queue_draw()
+        self._drag_mode = None
+        self._drag_item = None
 
     def begin_connection(self, item, x, y):
         self.pending_from = item.item_id
-        self._connect_start_x = item.vx - self.origin_x + x
-        self._connect_start_y = item.vy - self.origin_y + y
-        self.pending_x = self._connect_start_x
-        self.pending_y = self._connect_start_y
+        self._connect_start_x = x
+        self._connect_start_y = y
+        self.pending_x = x
+        self.pending_y = y
         self.edges_area.queue_draw()
 
     def update_connection(self, dx, dy):
