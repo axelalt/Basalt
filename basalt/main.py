@@ -65,8 +65,8 @@ textview.note-body text {
 WIDTH_LABELS = ["Subțire", "Medie", "Groasă"]
 
 DEFAULT_HINT = (
-    "Desenează trăgând pe spațiul gol · navighează cu scroll sau butonul din mijloc "
-    "· lasă fișiere direct pe canvas."
+    "Desenează trăgând pe spațiul gol · mută canvasul cu butonul Mută, scroll sau "
+    "butonul din mijloc · lasă fișiere direct pe canvas."
 )
 CONNECT_HINT = (
     "Mod legătură: trage de pe un card pe altul pentru a lega; "
@@ -121,13 +121,21 @@ class BasaltWindow(Adw.ApplicationWindow):
         save_button.connect("clicked", lambda *_: self.save())
         self.connect_button = Gtk.ToggleButton(label="Legătură")
         self.connect_button.connect("toggled", self._on_connect_toggled)
+        self.pan_button = Gtk.ToggleButton(label="Mută")
+        self.pan_button.set_tooltip_text("Trage canvasul cu mouse-ul pentru a-l muta")
+        self.pan_button.connect("toggled", self._on_pan_toggled)
+        self.home_button = Gtk.Button(label="Acasă")
+        self.home_button.set_tooltip_text("Deschide folderul principal Basalt")
+        self.home_button.connect("clicked", lambda *_: self.open_folder(default_project_folder()))
         self.background_button = Gtk.Button(label="Fundal")
         self.background_button.set_tooltip_text("Fundal canvas")
         self.background_button.connect("clicked", self._on_background_clicked)
         header.pack_end(self.background_button)
         header.pack_end(self.connect_button)
+        header.pack_end(self.pan_button)
         header.pack_end(save_button)
         header.pack_end(open_button)
+        header.pack_end(self.home_button)
         header.pack_end(add_file_button)
         header.pack_end(add_note_button)
         header.pack_end(new_canvas_button)
@@ -542,6 +550,15 @@ class BasaltWindow(Adw.ApplicationWindow):
             f"Grosime legătură: {WIDTH_LABELS[self.canvas.edge_width_index]}"
         )
 
+    def _on_pan_toggled(self, button):
+        active = button.get_active()
+        self.canvas.set_pan_mode(active)
+        self.status_label.set_label(
+            "Mod mutare canvas: trage pe spațiul gol pentru a muta canvasul."
+            if active
+            else DEFAULT_HINT
+        )
+
     def _on_connect_toggled(self, button):
         active = button.get_active()
         self.canvas.set_connect_mode(active)
@@ -566,6 +583,12 @@ class BasaltWindow(Adw.ApplicationWindow):
 
     def open_folder(self, path, note_id=None):
         path = Path(path)
+        if (
+            self.storage is not None
+            and Path(self.storage.folder) != path
+            and (self.canvas.items or self.canvas.strokes or self.canvas.edges)
+        ):
+            self.save()
         self.storage = ProjectStorage(path)
         self.register_canvas(path)
         self.canvas.clear()

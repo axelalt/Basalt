@@ -26,6 +26,7 @@ class Canvas(Gtk.Fixed):
         self.strokes = []
         self.current_stroke = None
         self.connect_mode = False
+        self.pan_mode = False
         self.background_rgba = None
         self.background_hex = None
         self.stroke_rgba = None
@@ -181,6 +182,11 @@ class Canvas(Gtk.Fixed):
         self.edge_hex = rgba_to_hex(rgba) if rgba is not None else None
         self.edges_area.queue_draw()
 
+    def set_pan_mode(self, active):
+        self.pan_mode = active
+        self._press_mode = None
+        self._press_item = None
+
     def set_connect_mode(self, active):
         self.connect_mode = active
         self.pending_from = None
@@ -268,6 +274,12 @@ class Canvas(Gtk.Fixed):
             return
         self._press_start_x = x
         self._press_start_y = y
+        if item is None and self.pan_mode:
+            self._press_mode = "pan"
+            self._pan_origin_x = self.origin_x
+            self._pan_origin_y = self.origin_y
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            return
         if item is None:
             self._press_mode = "draw"
             return
@@ -292,6 +304,12 @@ class Canvas(Gtk.Fixed):
             self.move_item(self._press_item)
         elif self._press_mode == "connect":
             self.update_connection(dx, dy)
+        elif self._press_mode == "pan":
+            self.origin_x = self._pan_origin_x - dx
+            self.origin_y = self._pan_origin_y - dy
+            for item in self.items.values():
+                self.move_item(item)
+            self.edges_area.queue_draw()
         elif self._press_mode == "draw":
             if self.current_stroke is None:
                 if abs(dx) < 3 and abs(dy) < 3:
