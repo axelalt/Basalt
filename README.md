@@ -24,6 +24,9 @@ own. No account, no cloud, no subscription.
   are copied into the project, positions, connections and drawings in
   `layout.json`
 - Open an existing project folder
+- Choose the canvas background color from the color button in the header
+- Each note has a color button in its header to change the note's background
+  color; backgrounds and note colors are saved in `layout.json`
 - Light/dark mode follows the GNOME system setting (libadwaita)
 
 ## Dependencies

@@ -12,7 +12,7 @@ class ProjectStorage:
     def load(self):
         layout_file = self.folder / "layout.json"
         if not layout_file.exists():
-            return {"notes": [], "files": [], "edges": [], "strokes": []}
+            return {"notes": [], "files": [], "edges": [], "strokes": [], "background": None}
         data = json.loads(layout_file.read_text(encoding="utf-8"))
         notes = []
         for item in data.get("notes", []):
@@ -25,6 +25,7 @@ class ProjectStorage:
                     "y": item.get("y", 0),
                     "title": title,
                     "body": body,
+                    "color": item.get("color"),
                 }
             )
         files = [
@@ -49,18 +50,36 @@ class ProjectStorage:
             {"id": item.get("id", "stroke-" + uuid.uuid4().hex[:8]), "points": item["points"]}
             for item in data.get("strokes", [])
         ]
-        return {"notes": notes, "files": files, "edges": edges, "strokes": strokes}
+        return {
+            "notes": notes,
+            "files": files,
+            "edges": edges,
+            "strokes": strokes,
+            "background": data.get("background"),
+        }
 
-    def save(self, notes, files, edges, strokes):
+    def save(self, notes, files, edges, strokes, background):
         notes_dir = self.folder / "notes"
         notes_dir.mkdir(parents=True, exist_ok=True)
-        layout = {"notes": [], "files": [], "edges": edges, "strokes": strokes}
+        layout = {
+            "notes": [],
+            "files": [],
+            "edges": edges,
+            "strokes": strokes,
+            "background": background,
+        }
         for note in notes:
             filename = note["id"] + ".md"
             content = f"# {note['title']}\n\n{note['body']}".rstrip() + "\n"
             (notes_dir / filename).write_text(content, encoding="utf-8")
             layout["notes"].append(
-                {"id": note["id"], "file": filename, "x": note["x"], "y": note["y"]}
+                {
+                    "id": note["id"],
+                    "file": filename,
+                    "x": note["x"],
+                    "y": note["y"],
+                    "color": note.get("color"),
+                }
             )
         layout["files"] = [
             {

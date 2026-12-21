@@ -1,19 +1,34 @@
 import gi
 
 gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
 
-from gi.repository import Gtk
+from gi.repository import Gdk, Gtk
+
+from .color import hex_to_rgba, rgba_to_hex
 
 
 class NoteCard(Gtk.Box):
-    def __init__(self, item_id, title, body):
+    def __init__(self, item_id, title, body, color=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.item_id = item_id
         self.canvas = None
         self.vx = 0.0
         self.vy = 0.0
+        self.color = None
+        self.color_rgba = None
         self.add_css_class("note-card")
+        self.add_css_class(f"note-{item_id}")
         self.set_size_request(300, 240)
+
+        self._css_provider = Gtk.CssProvider()
+        display = Gdk.Display.get_default()
+        if display is not None:
+            Gtk.StyleContext.add_provider_for_display(
+                display,
+                self._css_provider,
+                Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
+            )
 
         self.header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.header.set_margin_start(12)
@@ -25,7 +40,16 @@ class NoteCard(Gtk.Box):
         self.title_entry.set_hexpand(True)
         self.title_entry.add_css_class("note-title")
         self.header.append(self.title_entry)
+        self.color_button = Gtk.ColorButton()
+        self.color_button.set_tooltip_text("Culoarea notei")
+        self.color_button.add_css_class("flat")
+        self.color_button.connect("color-set", self._on_color_set)
+        self.header.append(self.color_button)
         self.append(self.header)
+
+        if color:
+            self.set_color(hex_to_rgba(color))
+            self.color_button.set_property("rgba", self.color_rgba)
 
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -39,6 +63,15 @@ class NoteCard(Gtk.Box):
         self.text_view.get_buffer().set_text(body)
         scroll.set_child(self.text_view)
         self.append(scroll)
+
+    def set_color(self, rgba):
+        self.color_rgba = rgba
+        self.color = rgba_to_hex(rgba)
+        css = f".note-{self.item_id} {{ background-color: {self.color}; }}"
+        self._css_provider.load_from_data(css.encode())
+
+    def _on_color_set(self, button):
+        self.set_color(button.get_rgba())
 
     def get_body(self):
         buf = self.text_view.get_buffer()

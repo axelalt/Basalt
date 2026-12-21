@@ -7,6 +7,8 @@ gi.require_version("Gdk", "4.0")
 
 from gi.repository import Gdk, Gtk
 
+from .color import rgba_to_hex
+
 
 class Canvas(Gtk.Fixed):
     def __init__(self):
@@ -20,6 +22,8 @@ class Canvas(Gtk.Fixed):
         self.strokes = []
         self.current_stroke = None
         self.connect_mode = False
+        self.background_rgba = None
+        self.background_hex = None
         self.pending_from = None
         self.pending_x = 0.0
         self.pending_y = 0.0
@@ -83,6 +87,11 @@ class Canvas(Gtk.Fixed):
 
     def move_item(self, item):
         self.move(item, item.vx - self.origin_x, item.vy - self.origin_y)
+        self.edges_area.queue_draw()
+
+    def set_background(self, rgba):
+        self.background_rgba = rgba
+        self.background_hex = rgba_to_hex(rgba) if rgba is not None else None
         self.edges_area.queue_draw()
 
     def set_connect_mode(self, active):
@@ -252,6 +261,14 @@ class Canvas(Gtk.Fixed):
         cr.stroke()
 
     def _draw_overlay(self, area, cr, w, h):
+        if self.background_rgba is not None:
+            cr.set_source_rgba(
+                self.background_rgba.red,
+                self.background_rgba.green,
+                self.background_rgba.blue,
+                1.0,
+            )
+            cr.paint()
         cr.set_line_width(2.0)
         self._set_ink_color(area, cr, 0.6)
         for edge in self.edges:

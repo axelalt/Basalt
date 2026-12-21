@@ -21,6 +21,7 @@ except ImportError:
     )
 
 from .canvas import Canvas
+from .color import hex_to_rgba
 from .filecard import FileCard
 from .note import NoteCard
 from .storage import ProjectStorage
@@ -100,6 +101,10 @@ class BasaltWindow(Adw.ApplicationWindow):
         save_button.connect("clicked", lambda *_: self.save())
         self.connect_button = Gtk.ToggleButton(label="Legătură")
         self.connect_button.connect("toggled", self._on_connect_toggled)
+        self.background_button = Gtk.ColorButton()
+        self.background_button.set_tooltip_text("Fundal canvas")
+        self.background_button.connect("color-set", self._on_background_set)
+        header.pack_end(self.background_button)
         header.pack_end(self.connect_button)
         header.pack_end(save_button)
         header.pack_end(open_button)
@@ -154,7 +159,7 @@ class BasaltWindow(Adw.ApplicationWindow):
                 "title": "Notă nouă",
                 "body": "",
             }
-        note = NoteCard(item["id"], item["title"], item["body"])
+        note = NoteCard(item["id"], item["title"], item["body"], item.get("color"))
         self.canvas.add_item(note, item["x"], item["y"])
 
     def add_files(self):
@@ -207,6 +212,12 @@ class BasaltWindow(Adw.ApplicationWindow):
             self._add_file_card(item, base_x + (i % 5) * 24, base_y + (i % 5) * 24)
         return True
 
+    def _on_background_set(self, button):
+        self.canvas.set_background(button.get_rgba())
+        self.status_label.set_label(
+            "Fundal schimbat — apasă Salvează pentru a păstra."
+        )
+
     def _on_connect_toggled(self, button):
         active = button.get_active()
         self.canvas.set_connect_mode(active)
@@ -239,6 +250,13 @@ class BasaltWindow(Adw.ApplicationWindow):
             self._add_file_card(item, item["x"], item["y"])
         self.canvas.edges = data["edges"]
         self.canvas.strokes = data["strokes"]
+        background = data["background"]
+        if background:
+            rgba = hex_to_rgba(background)
+            self.canvas.set_background(rgba)
+            self.background_button.set_property("rgba", rgba)
+        else:
+            self.canvas.set_background(None)
         self.canvas.edges_area.queue_draw()
         self.subtitle.set_subtitle(str(path))
         self.status_label.set_label(
@@ -258,6 +276,7 @@ class BasaltWindow(Adw.ApplicationWindow):
                         "y": item.vy,
                         "title": item.title_entry.get_text().strip() or "Fără titlu",
                         "body": item.get_body(),
+                        "color": item.color,
                     }
                 )
             else:
@@ -270,7 +289,9 @@ class BasaltWindow(Adw.ApplicationWindow):
                         "y": item.vy,
                     }
                 )
-        self.storage.save(notes, files, self.canvas.edges, self.canvas.strokes)
+        self.storage.save(
+            notes, files, self.canvas.edges, self.canvas.strokes, self.canvas.background_hex
+        )
         self.status_label.set_label(
             f"Salvat în {self.storage.folder} — {len(self.canvas.items)} elemente"
         )
