@@ -63,6 +63,8 @@ class Canvas(Gtk.Fixed):
         item.vy = vy
         self.items[item.item_id] = item
         self.put(item, vx - self.origin_x, vy - self.origin_y)
+        if self.connect_mode and hasattr(item, "set_connect_mode"):
+            item.set_connect_mode(True)
         self.edges_area.queue_draw()
 
     def clear(self):
@@ -84,6 +86,9 @@ class Canvas(Gtk.Fixed):
     def set_connect_mode(self, active):
         self.connect_mode = active
         self.pending_from = None
+        for item in self.items.values():
+            if hasattr(item, "set_connect_mode"):
+                item.set_connect_mode(active)
         self.edges_area.queue_draw()
 
     def toggle_edge(self, from_id, to_id):

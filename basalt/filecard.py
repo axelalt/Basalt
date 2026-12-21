@@ -47,12 +47,12 @@ class FileCard(Gtk.Box):
         header_drag.connect("drag-end", self._on_header_drag_end)
         self.header.add_controller(header_drag)
 
-        card_drag = Gtk.GestureDrag()
-        card_drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-        card_drag.connect("drag-begin", self._on_card_drag_begin)
-        card_drag.connect("drag-update", self._on_card_drag)
-        card_drag.connect("drag-end", self._on_card_drag_end)
-        self.add_controller(card_drag)
+        self.card_drag = Gtk.GestureDrag()
+        self.card_drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        self.card_drag.connect("drag-begin", self._on_card_drag_begin)
+        self.card_drag.connect("drag-update", self._on_card_drag)
+        self.card_drag.connect("drag-end", self._on_card_drag_end)
+        self._card_drag_added = False
 
         preview = self._load_preview(path) if kind == "image" else None
         if preview is not None:
@@ -114,6 +114,15 @@ class FileCard(Gtk.Box):
             Gtk.show_uri(self.get_root(), uri, Gdk.CURRENT_TIME)
         else:
             self._last_click_time = now
+
+    def set_connect_mode(self, active):
+        if active and not self._card_drag_added:
+            self.add_controller(self.card_drag)
+            self._card_drag_added = True
+        elif not active and self._card_drag_added:
+            self.remove_controller(self.card_drag)
+            self._card_drag_added = False
+            self._connecting = False
 
     def _on_header_drag_begin(self, gesture, x, y):
         if self.canvas is None or self.canvas.connect_mode or self._moving:
