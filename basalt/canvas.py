@@ -42,6 +42,9 @@ class Canvas(Gtk.Overlay):
         self.edge_width_index = 1
         self.pending_from = None
         self.selected_item = None
+        self.on_select = None
+        self.on_note_pinned = None
+        self._context_popover = None
         self.pending_x = 0.0
         self.pending_y = 0.0
         self._connect_start_x = 0.0
@@ -82,6 +85,11 @@ class Canvas(Gtk.Overlay):
         click.connect("pressed", self._on_press)
         click.connect("released", self._on_release)
         self.add_controller(click)
+
+        right_click = Gtk.GestureClick()
+        right_click.set_button(Gdk.BUTTON_SECONDARY)
+        right_click.connect("pressed", self._on_right_press)
+        self.add_controller(right_click)
 
         motion = Gtk.EventControllerMotion()
         motion.set_propagation_phase(Gtk.PropagationPhase.BUBBLE)
@@ -137,6 +145,8 @@ class Canvas(Gtk.Overlay):
         self.selected_item = item
         if item is not None and hasattr(item, "set_selected"):
             item.set_selected(True)
+        if self.on_select is not None:
+            self.on_select(item)
         self.edges_area.queue_draw()
 
     def center_item(self, item):
@@ -275,7 +285,11 @@ class Canvas(Gtk.Overlay):
             uri = GLib.filename_to_uri(str(item.path))
             Gtk.show_uri(self.get_root(), uri, Gdk.CURRENT_TIME)
             return
+        if item is not None and hasattr(item, "title_entry") and n_press == 1:
+            self.select_item(item)
         if item is not None and self._interactive_at(item, x, y):
+            return
+        if item is not None and getattr(item, "pinned", False) and not self.connect_mode:
             return
         self._press_start_x = x
         self._press_start_y = y
@@ -297,6 +311,52 @@ class Canvas(Gtk.Overlay):
             self._press_start_vx = item.vx
             self._press_start_vy = item.vy
         gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+
+    def _on_right_press(self, gesture, n_press, x, y):
+        item = self.get_item_at(x, y)
+        if item is None or not hasattr(item, "title_entry"):
+            return
+        self.select_item(item)
+        if self._context_popover is not None:
+            self._context_popover.popdown()
+            self._context_popover = None
+        popover = Gtk.Popover()
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.set_margin_top(6)
+        box.set_margin_bottom(6)
+        box.set_margin_start(6)
+        box.set_margin_end(6)
+        pin_button = Gtk.Button(label="Defixează nota" if item.pinned else "Fixează nota")
+
+        def on_pin(button):
+            item.set_pinned(not item.pinned)
+            popover.popdown()
+            self._context_popover = None
+            if self.on_note_pinned is not None:
+                self.on_note_pinned(item)
+
+        pin_button.connect("clicked", on_pin)
+        box.append(pin_button)
+        open_button = Gtk.Button(label="Deschide nota")
+
+        def on_open(button):
+            self.select_item(item)
+            popover.popdown()
+            self._context_popover = None
+
+        open_button.connect("clicked", on_open)
+        box.append(open_button)
+        popover.set_child(box)
+        popover.connect("closed", lambda p: p.unparent())
+        popover.set_parent(self)
+        rect = Gdk.Rectangle()
+        rect.x = int(x)
+        rect.y = int(y)
+        rect.width = 1
+        rect.height = 1
+        popover.set_pointing_to(rect)
+        popover.present()
+        self._context_popover = popover
 
     def _on_motion(self, controller, x, y):
         if self._press_mode is None:

@@ -20,6 +20,7 @@ class NoteCard(Gtk.Box):
         self.color = None
         self.color_rgba = None
         self.attachments = []
+        self.pinned = False
         self.add_css_class("note-card")
         self.add_css_class(f"note-{item_id}")
         self.set_size_request(300, 240)
@@ -43,6 +44,14 @@ class NoteCard(Gtk.Box):
         self.title_entry.set_hexpand(True)
         self.title_entry.add_css_class("note-title")
         self.header.append(self.title_entry)
+        self.selected_label = Gtk.Label(label="▶")
+        self.selected_label.set_tooltip_text("Nota deschisă")
+        self.selected_label.set_visible(False)
+        self.header.append(self.selected_label)
+        self.pin_label = Gtk.Label(label="📌")
+        self.pin_label.set_tooltip_text("Nota fixată")
+        self.pin_label.set_visible(False)
+        self.header.append(self.pin_label)
         self.color_button = Gtk.Button(label="●")
         self.color_button.set_tooltip_text("Culoarea notei")
         self.color_button.add_css_class("flat")
@@ -140,10 +149,19 @@ class NoteCard(Gtk.Box):
             return None
 
     def set_selected(self, selected):
+        self.selected_label.set_visible(selected)
         if selected:
             self.add_css_class("note-selected")
         else:
             self.remove_css_class("note-selected")
+
+    def set_pinned(self, pinned):
+        self.pinned = pinned
+        self.pin_label.set_visible(pinned)
+        if pinned:
+            self.add_css_class("note-pinned")
+        else:
+            self.remove_css_class("note-pinned")
 
     def set_color(self, rgba):
         self.color_rgba = rgba

@@ -171,6 +171,8 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.sidebar.append(self.sidebar_scroll)
         content.append(self.sidebar)
         self.canvas = Canvas()
+        self.canvas.on_select = self._on_canvas_note_selected
+        self.canvas.on_note_pinned = self._on_note_pinned
         content.append(self.canvas)
         layout.append(content)
 
@@ -444,6 +446,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         note = NoteCard(item["id"], item["title"], item["body"], item.get("color"))
         note.window = self
         note.set_attachments(item.get("attachments", []))
+        note.set_pinned(item.get("pinned", False))
         self.canvas.add_item(note, item["x"], item["y"])
 
     def new_canvas(self, base_folder=None):
@@ -455,6 +458,15 @@ class BasaltWindow(Adw.ApplicationWindow):
         folder.mkdir(parents=True, exist_ok=False)
         self.open_folder(folder)
         self.status_label.set_label(f"Canvas nou: {folder}")
+
+    def _on_canvas_note_selected(self, item):
+        if isinstance(item, NoteCard):
+            self.current_note_id = item.item_id
+            self.refresh_sidebar()
+
+    def _on_note_pinned(self, item):
+        state = "fixată" if item.pinned else "defixată"
+        self.status_label.set_label(f"Nota {state} — apasă Salvează pentru a păstra.")
 
     def delete_note(self, note):
         self.canvas.delete_item(note)
@@ -751,6 +763,7 @@ class BasaltWindow(Adw.ApplicationWindow):
                         "body": item.get_body(),
                         "color": item.color,
                         "attachments": item.attachments,
+                        "pinned": item.pinned,
                     }
                 )
             else:
