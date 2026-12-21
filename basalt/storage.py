@@ -132,6 +132,19 @@ class ProjectStorage:
             json.dumps(layout, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
 
+    def delete_project(self):
+        layout_file = self.folder / "layout.json"
+        if layout_file.exists():
+            layout_file.unlink()
+        for name in ("notes", "files"):
+            directory = self.folder / name
+            if directory.exists():
+                shutil.rmtree(directory)
+        try:
+            self.folder.rmdir()
+        except OSError:
+            pass
+
     def delete_note(self, note_id):
         note_file = self.folder / "notes" / f"{note_id}.md"
         if note_file.exists():

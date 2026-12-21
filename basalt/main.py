@@ -296,7 +296,15 @@ class BasaltWindow(Adw.ApplicationWindow):
         if current:
             canvas_button.add_css_class("suggested-action")
         canvas_button.connect("clicked", lambda *_, p=folder: self.open_folder(p))
-        self.sidebar_list.append(canvas_button)
+        canvas_button.set_hexpand(True)
+        canvas_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        canvas_row.append(canvas_button)
+        canvas_delete = Gtk.Button(label="×")
+        canvas_delete.set_tooltip_text(f"Șterge canvasul {folder.name}")
+        canvas_delete.add_css_class("flat")
+        canvas_delete.connect("clicked", lambda *_, p=folder: self.confirm_delete_canvas(p))
+        canvas_row.append(canvas_delete)
+        self.sidebar_list.append(canvas_row)
         notes = data.get("notes", [])
         if not notes:
             empty = Gtk.Label(label="Fără note")
@@ -309,7 +317,7 @@ class BasaltWindow(Adw.ApplicationWindow):
             note_button = Gtk.Button(label=title)
             note_button.set_tooltip_text(f"Deschide nota „{title}”")
             note_button.add_css_class("flat")
-            note_button.set_margin_start(24)
+            note_button.set_hexpand(True)
             label = note_button.get_child()
             if isinstance(label, Gtk.Label):
                 label.set_xalign(0)
@@ -319,8 +327,79 @@ class BasaltWindow(Adw.ApplicationWindow):
             note_button.connect(
                 "clicked", lambda *_, p=folder, nid=note["id"]: self.open_folder(p, nid)
             )
-            self.sidebar_list.append(note_button)
+            note_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+            note_row.set_margin_start(24)
+            note_row.append(note_button)
+            note_delete = Gtk.Button(label="×")
+            note_delete.set_tooltip_text(f"Șterge nota {title}")
+            note_delete.add_css_class("flat")
+            note_delete.connect(
+                "clicked", lambda *_, p=folder, nid=note["id"]: self.delete_note_from_folder(p, nid)
+            )
+            note_row.append(note_delete)
+            self.sidebar_list.append(note_row)
         self.sidebar_list.append(Gtk.Separator())
+
+    def unregister_canvas(self, path):
+        registry = default_project_folder() / "canvases.json"
+        if not registry.exists():
+            return
+        try:
+            paths = json.loads(registry.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            return
+        paths = [item for item in paths if Path(item) != Path(path)]
+        registry.write_text(
+            json.dumps(paths, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+
+    def confirm_delete_canvas(self, folder):
+        dialog = Gtk.AlertDialog()
+        dialog.set_message(f"Ștergi canvasul „{folder.name}”?")
+        dialog.set_detail(
+            "Se șterg layout.json, notele și fișierele canvasului. Acțiunea nu poate fi anulată."
+        )
+        dialog.set_buttons(["Anulează", "Șterge"])
+        dialog.set_default_button(0)
+        dialog.set_cancel_button(0)
+        self._delete_dialog = dialog
+        dialog.choose(self, None, self._on_delete_canvas_confirmed, folder)
+
+    def _on_delete_canvas_confirmed(self, dialog, result, folder):
+        try:
+            choice = dialog.choose_finish(result)
+        except GLib.Error:
+            choice = 0
+        self._delete_dialog = None
+        if choice == 1:
+            self.delete_canvas(folder)
+
+    def delete_canvas(self, folder):
+        folder = Path(folder)
+        current = self.storage is not None and Path(self.storage.folder) == folder
+        if current:
+            self.canvas.clear()
+            self.storage = None
+        ProjectStorage(folder).delete_project()
+        self.unregister_canvas(folder)
+        if current:
+            if folder == default_project_folder():
+                self.new_canvas()
+            else:
+                self.open_folder(default_project_folder())
+        self.refresh_sidebar()
+        self.status_label.set_label(f"Canvas șters: {folder}")
+
+    def delete_note_from_folder(self, folder, note_id):
+        folder = Path(folder)
+        if self.storage is not None and Path(self.storage.folder) == folder:
+            item = self.canvas.items.get(note_id)
+            if item is not None:
+                self.delete_note(item)
+                return
+        ProjectStorage(folder).delete_note(note_id)
+        self.refresh_sidebar()
+        self.status_label.set_label("Notă ștearsă")
 
     def ensure_storage(self):
         if self.storage is None:
