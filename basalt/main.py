@@ -6,6 +6,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
+gi.require_version("Gdk", "4.0")
 
 from gi.repository import Adw, Gdk, GLib, Gtk
 
@@ -37,7 +38,10 @@ STYLE = b"""
 }
 """
 
-DEFAULT_HINT = "Creează note sau adaugă fișiere, apoi salvează într-un folder local."
+DEFAULT_HINT = (
+    "Desenează trăgând pe spațiul gol · navighează cu scroll sau butonul din mijloc "
+    "· lasă fișiere direct pe canvas."
+)
 CONNECT_HINT = (
     "Mod legătură: trage de pe un card pe altul pentru a lega; "
     "trage din nou între aceeași pereche pentru a desface."
@@ -50,6 +54,14 @@ def load_css():
     Gtk.StyleContext.add_provider_for_display(
         Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
     )
+
+
+def default_project_folder():
+    docs = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOCUMENTS)
+    base = Path(docs) if docs else Path.home()
+    folder = base / "Basalt"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
 
 
 class BasaltWindow(Adw.ApplicationWindow):
@@ -88,6 +100,14 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.canvas = Canvas()
         layout.append(self.canvas)
 
+        try:
+            file_list_type = Gdk.FileList.__gtype__
+        except AttributeError:
+            file_list_type = getattr(Gdk.FileList, "$gtype")()
+        drop = Gtk.DropTarget.new(file_list_type, Gdk.DragAction.COPY)
+        drop.connect("drop", self._on_drop_files)
+        self.canvas.add_controller(drop)
+
         bottom = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         bottom.add_css_class("status-bar")
         bottom.set_margin_start(12)
@@ -100,6 +120,16 @@ class BasaltWindow(Adw.ApplicationWindow):
         layout.append(bottom)
 
         load_css()
+
+    def ensure_storage(self):
+        if self.storage is None:
+            if not self.canvas.items and not self.canvas.strokes:
+                self.open_folder(default_project_folder())
+            else:
+                folder = default_project_folder()
+                self.storage = ProjectStorage(folder)
+                self.subtitle.set_subtitle(str(folder))
+        return self.storage
 
     def _next_position(self):
         offset = (len(self.canvas.items) % 5) * 24
@@ -122,9 +152,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.canvas.add_item(note, item["x"], item["y"])
 
     def add_files(self):
-        if self.storage is None:
-            self.choose_folder(after="files")
-            return
+        self.ensure_storage()
         dialog = Gtk.FileDialog(title="Adaugă fișiere pe canvas")
         dialog.set_select_multiple(True)
 
@@ -135,25 +163,45 @@ class BasaltWindow(Adw.ApplicationWindow):
                 return
             if files is None:
                 return
+            x, y = self._next_position()
             for gfile in files:
                 path = gfile.get_path()
                 if path is not None:
-                    self._add_file_card(self.storage.import_file(path))
+                    self._add_file_card(self.storage.import_file(path), x, y)
+                    x += 24
+                    y += 24
 
         dialog.open_multiple(self, None, done)
 
-    def _add_file_card(self, item):
-        x, y = self._next_position()
+    def _add_file_card(self, item, x=None, y=None):
+        if x is None or y is None:
+            x, y = self._next_position()
         path = self.storage.folder / "files" / item["file"]
         card = FileCard(item["id"], path, item["kind"], item["file"])
         self.canvas.add_item(card, x, y)
+
+    def _on_drop_files(self, target, value, x, y):
+        if not isinstance(value, Gdk.FileList):
+            return False
+        self.ensure_storage()
+        model = value.get_files()
+        base_x = x + self.canvas.origin_x - 150
+        base_y = y + self.canvas.origin_y - 120
+        for i in range(model.get_n_items()):
+            gfile = model.get_item(i)
+            path = gfile.get_path()
+            if path is None:
+                continue
+            item = self.storage.import_file(path)
+            self._add_file_card(item, base_x + (i % 5) * 24, base_y + (i % 5) * 24)
+        return True
 
     def _on_connect_toggled(self, button):
         active = button.get_active()
         self.canvas.set_connect_mode(active)
         self.status_label.set_label(CONNECT_HINT if active else DEFAULT_HINT)
 
-    def choose_folder(self, after=None):
+    def choose_folder(self):
         dialog = Gtk.FileDialog(title="Alege folderul de proiect")
         dialog.set_modal(True)
 
@@ -164,10 +212,6 @@ class BasaltWindow(Adw.ApplicationWindow):
                 return
             if folder is not None and folder.get_path() is not None:
                 self.open_folder(Path(folder.get_path()))
-                if after == "save":
-                    self.save()
-                elif after == "files":
-                    self.add_files()
 
         dialog.select_folder(self, None, done)
 
@@ -180,6 +224,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         for item in data["files"]:
             self._add_file_card(item)
         self.canvas.edges = data["edges"]
+        self.canvas.strokes = data["strokes"]
         self.canvas.edges_area.queue_draw()
         self.subtitle.set_subtitle(str(path))
         self.status_label.set_label(
@@ -187,9 +232,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         )
 
     def save(self):
-        if self.storage is None:
-            self.choose_folder(after="save")
-            return
+        self.ensure_storage()
         notes = []
         files = []
         for item in self.canvas.items.values():
@@ -213,7 +256,7 @@ class BasaltWindow(Adw.ApplicationWindow):
                         "y": item.vy,
                     }
                 )
-        self.storage.save(notes, files, self.canvas.edges)
+        self.storage.save(notes, files, self.canvas.edges, self.canvas.strokes)
         self.status_label.set_label(
             f"Salvat în {self.storage.folder} — {len(self.canvas.items)} elemente"
         )

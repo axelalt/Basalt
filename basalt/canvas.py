@@ -3,8 +3,9 @@ import uuid
 import gi
 
 gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
 
-from gi.repository import Gtk
+from gi.repository import Gdk, Gtk
 
 
 class Canvas(Gtk.Fixed):
@@ -16,20 +17,37 @@ class Canvas(Gtk.Fixed):
         self.origin_y = 0.0
         self.items = {}
         self.edges = []
+        self.strokes = []
+        self.current_stroke = None
         self.connect_mode = False
         self.pending_from = None
         self.pending_x = 0.0
         self.pending_y = 0.0
+        self._draw_x = 0.0
+        self._draw_y = 0.0
 
         self.edges_area = Gtk.DrawingArea()
         self.edges_area.set_can_target(False)
-        self.edges_area.set_draw_func(self._draw_edges)
+        self.edges_area.set_draw_func(self._draw_overlay)
         self.put(self.edges_area, 0, 0)
         self.add_tick_callback(self._sync_edges_area)
 
         pan = Gtk.GestureDrag()
+        pan.set_button(Gdk.BUTTON_MIDDLE)
         pan.connect("drag-update", self._on_pan)
         self.add_controller(pan)
+
+        draw = Gtk.GestureDrag()
+        draw.set_button(Gdk.BUTTON_PRIMARY)
+        draw.connect("drag-begin", self._on_draw_begin)
+        draw.connect("drag-update", self._on_draw_update)
+        draw.connect("drag-end", self._on_draw_end)
+        self.add_controller(draw)
+
+        scroll = Gtk.EventControllerScroll()
+        scroll.set_flags(Gtk.EventControllerScrollFlags.BOTH)
+        scroll.connect("scroll", self._on_scroll)
+        self.add_controller(scroll)
 
         connect = Gtk.GestureDrag()
         connect.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
@@ -51,6 +69,8 @@ class Canvas(Gtk.Fixed):
             self.remove(item)
         self.items.clear()
         self.edges.clear()
+        self.strokes.clear()
+        self.current_stroke = None
         self.pending_from = None
         self.origin_x = 0.0
         self.origin_y = 0.0
@@ -97,13 +117,47 @@ class Canvas(Gtk.Fixed):
             self.edges_area.set_size_request(w, h)
         return True
 
-    def _on_pan(self, gesture, dx, dy):
-        if self.connect_mode:
-            return
-        self.origin_x -= dx
-        self.origin_y -= dy
+    def _apply_origin(self, dx, dy):
+        self.origin_x += dx
+        self.origin_y += dy
         for item in self.items.values():
             self.move_item(item)
+        self.edges_area.queue_draw()
+
+    def _on_scroll(self, controller, dx, dy):
+        self._apply_origin(dx, dy)
+        return True
+
+    def _on_pan(self, gesture, dx, dy):
+        self._apply_origin(-dx, -dy)
+
+    def _on_draw_begin(self, gesture, x, y):
+        if self.connect_mode:
+            return
+        self._draw_x = x
+        self._draw_y = y
+        self.current_stroke = {
+            "id": "stroke-" + uuid.uuid4().hex[:8],
+            "points": [[x + self.origin_x, y + self.origin_y]],
+        }
+        self.edges_area.queue_draw()
+
+    def _on_draw_update(self, gesture, dx, dy):
+        if self.current_stroke is None:
+            return
+        self._draw_x += dx
+        self._draw_y += dy
+        self.current_stroke["points"].append(
+            [self._draw_x + self.origin_x, self._draw_y + self.origin_y]
+        )
+        self.edges_area.queue_draw()
+
+    def _on_draw_end(self, gesture, velocity_x, velocity_y):
+        if self.current_stroke is None:
+            return
+        self.strokes.append(self.current_stroke)
+        self.current_stroke = None
+        self.edges_area.queue_draw()
 
     def _on_connect_begin(self, gesture, x, y):
         if not self.connect_mode:
@@ -138,14 +192,32 @@ class Canvas(Gtk.Fixed):
             item.vy - self.origin_y + item.get_height() / 2,
         )
 
-    def _draw_edges(self, area, cr, w, h):
+    def _set_ink_color(self, area, cr, alpha):
         get_color = getattr(area, "get_color", None)
         if get_color is not None:
             color = get_color()
-            cr.set_source_rgba(color.red, color.green, color.blue, 0.6)
+            cr.set_source_rgba(color.red, color.green, color.blue, alpha)
         else:
-            cr.set_source_rgba(0.45, 0.45, 0.45, 0.6)
+            cr.set_source_rgba(0.45, 0.45, 0.45, alpha)
+
+    def _draw_stroke(self, cr, points):
+        if not points:
+            return
+        x = points[0][0] - self.origin_x
+        y = points[0][1] - self.origin_y
+        if len(points) == 1:
+            cr.new_sub_path()
+            cr.arc(x, y, 1.5, 0, 2 * 3.14159265)
+            cr.fill()
+            return
+        cr.move_to(x, y)
+        for px, py in points[1:]:
+            cr.line_to(px - self.origin_x, py - self.origin_y)
+        cr.stroke()
+
+    def _draw_overlay(self, area, cr, w, h):
         cr.set_line_width(2.0)
+        self._set_ink_color(area, cr, 0.6)
         for edge in self.edges:
             source = self.items.get(edge["from"])
             target = self.items.get(edge["to"])
@@ -165,3 +237,9 @@ class Canvas(Gtk.Fixed):
                 cr.line_to(self.pending_x, self.pending_y)
                 cr.stroke()
                 cr.set_dash([], 0)
+        cr.set_line_width(2.5)
+        self._set_ink_color(area, cr, 0.9)
+        for stroke in self.strokes:
+            self._draw_stroke(cr, stroke["points"])
+        if self.current_stroke is not None:
+            self._draw_stroke(cr, self.current_stroke["points"])

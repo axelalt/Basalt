@@ -12,7 +12,7 @@ class ProjectStorage:
     def load(self):
         layout_file = self.folder / "layout.json"
         if not layout_file.exists():
-            return {"notes": [], "files": [], "edges": []}
+            return {"notes": [], "files": [], "edges": [], "strokes": []}
         data = json.loads(layout_file.read_text(encoding="utf-8"))
         notes = []
         for item in data.get("notes", []):
@@ -45,12 +45,16 @@ class ProjectStorage:
             }
             for item in data.get("edges", [])
         ]
-        return {"notes": notes, "files": files, "edges": edges}
+        strokes = [
+            {"id": item.get("id", "stroke-" + uuid.uuid4().hex[:8]), "points": item["points"]}
+            for item in data.get("strokes", [])
+        ]
+        return {"notes": notes, "files": files, "edges": edges, "strokes": strokes}
 
-    def save(self, notes, files, edges):
+    def save(self, notes, files, edges, strokes):
         notes_dir = self.folder / "notes"
         notes_dir.mkdir(parents=True, exist_ok=True)
-        layout = {"notes": [], "files": [], "edges": edges}
+        layout = {"notes": [], "files": [], "edges": edges, "strokes": strokes}
         for note in notes:
             filename = note["id"] + ".md"
             content = f"# {note['title']}\n\n{note['body']}".rstrip() + "\n"
@@ -67,6 +71,13 @@ class ProjectStorage:
                 "y": item["y"],
             }
             for item in files
+        ]
+        layout["strokes"] = [
+            {
+                "id": stroke["id"],
+                "points": [[round(x, 1), round(y, 1)] for x, y in stroke["points"]],
+            }
+            for stroke in strokes
         ]
         (self.folder / "layout.json").write_text(
             json.dumps(layout, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"

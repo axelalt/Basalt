@@ -1,21 +1,28 @@
 # Basalt
 
 A fast, local-first infinite canvas for Linux GNOME — an independent, open
-inspiration of visualOS. Arrange notes and files visually on an infinite
+inspiration of visualOS. Draw, arrange notes and files visually on an infinite
 canvas, connect them with lines; everything is real files in a folder you
 own. No account, no cloud, no subscription.
 
 ## Features
 
-- Infinite canvas: drag on empty space to pan around
+- Infinite canvas: draw freehand by dragging on empty space; pan with the
+  scroll wheel / touchpad or by middle-mouse drag
+- Drop files straight onto the canvas from your file manager — no buttons or
+  dialogs needed
 - Editable text notes, movable on the canvas (drag the ⠿ handle / title bar)
 - Attach any file type: images show a scaled preview, other files get an icon
   card; double-click a file card to open it with the default application
 - Visual connections: enable the **Legătură** toggle, then drag from one card
   onto another to draw a line between them; drag again between the same pair
   to remove the connection
+- No project folder chosen yet? A default one is created automatically
+  (`~/Documents/Basalt`, or `~/Basalt` without an XDG documents dir) on first
+  draw, drop or save
 - Save to a local folder: each note becomes a real `.md` file, attached files
-  are copied into the project, positions and connections in `layout.json`
+  are copied into the project, positions, connections and drawings in
+  `layout.json`
 - Open an existing project folder
 - Light/dark mode follows the GNOME system setting (libadwaita)
 
@@ -36,7 +43,7 @@ python3 -m basalt
 
 ```
 MyProject/
-├── layout.json      # positions of notes/files and the connections between them
+├── layout.json      # positions, connections and freehand strokes
 ├── notes/
 │   ├── note-1a2b3c4d.md
 │   └── ...
@@ -51,6 +58,6 @@ Basalt.
 
 ## Limitations of this MVP
 
-- No PDF rendering, freehand drawing, to-do lists or version history yet
-- Cards are fixed-size; no zoom
+- No PDF rendering, to-do lists or version history yet
+- Cards are fixed-size; no zoom; ink is a single color and width
 - No autosave — use the Save button
