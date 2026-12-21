@@ -2,6 +2,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import uuid
 from pathlib import Path
 
@@ -25,6 +26,7 @@ except ImportError:
     )
 
 from . import __version__
+from .archive import create_archive, open_archive as open_archive_data
 from .canvas import Canvas
 from .color import hex_to_rgba
 from .filecard import FileCard
@@ -116,6 +118,9 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.set_default_size(default_width, default_height)
         self.set_resizable(True)
         self.storage = None
+        self.current_archive = None
+        self.working_folder = None
+        self.file_browser_visible = False
         self.current_note_id = None
 
         layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -147,7 +152,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.pan_button.connect("toggled", self._on_pan_toggled)
         self.home_button = Gtk.Button(label="Acasă")
         self.home_button.set_tooltip_text("Deschide folderul principal Basalt")
-        self.home_button.connect("clicked", lambda *_: self.open_folder(default_project_folder()))
+        self.home_button.connect("clicked", lambda *_: self.show_canvas_files())
         self.background_button = Gtk.Button(label="Fundal")
         self.background_button.set_tooltip_text("Fundal canvas")
         self.background_button.connect("clicked", self._on_background_clicked)
@@ -205,7 +210,30 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.canvas_scroll.set_hexpand(True)
         self.canvas_scroll.set_vexpand(True)
         self.canvas_scroll.set_child(self.canvas)
-        content.append(self.canvas_scroll)
+        self.main_stack = Gtk.Stack()
+        self.main_stack.set_hexpand(True)
+        self.main_stack.set_vexpand(True)
+        self.main_stack.add_named(self.canvas_scroll, "canvas")
+        self.files_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.files_page.set_hexpand(True)
+        self.files_page.set_vexpand(True)
+        files_title = Gtk.Label(label="Canvasuri salvate")
+        files_title.set_xalign(0)
+        files_title.set_margin_start(12)
+        files_title.set_margin_top(8)
+        files_title.add_css_class("sidebar-title")
+        self.files_page.append(files_title)
+        self.files_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.files_list.set_margin_start(12)
+        self.files_list.set_margin_end(12)
+        self.files_list.set_margin_bottom(12)
+        files_scroll = Gtk.ScrolledWindow()
+        files_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        files_scroll.set_vexpand(True)
+        files_scroll.set_child(self.files_list)
+        self.files_page.append(files_scroll)
+        self.main_stack.add_named(self.files_page, "files")
+        content.append(self.main_stack)
         layout.append(content)
 
         drop = Gtk.DropTarget.new(
@@ -310,15 +338,59 @@ class BasaltWindow(Adw.ApplicationWindow):
             next_child = child.get_next_sibling()
             self.sidebar_list.remove(child)
             child = next_child
-        folders = self.known_canvas_folders()
-        if not folders:
+        base = default_project_folder()
+        button = self._sidebar_button("folder", "Basalt", str(base))
+        button.connect("clicked", lambda *_: self.show_canvas_files())
+        if self.file_browser_visible:
+            button.add_css_class("sidebar-row-selected")
+        self.sidebar_list.append(button)
+
+    def show_canvas_files(self):
+        self.file_browser_visible = True
+        self.refresh_file_browser()
+        self.main_stack.set_visible_child_name("files")
+        self.refresh_sidebar()
+        base = default_project_folder()
+        self.subtitle.set_subtitle(str(base))
+        self.status_label.set_label(f"Folder: {base}")
+
+    def refresh_file_browser(self):
+        base = default_project_folder()
+        if (base / "layout.json").exists():
+            main_archive = base / "main.basalt"
+            if not main_archive.exists():
+                create_archive(main_archive, base)
+        if base.exists():
+            for child in base.iterdir():
+                if child.is_dir() and (child / "layout.json").exists():
+                    archive = base / f"{child.name}.basalt"
+                    if not archive.exists():
+                        create_archive(archive, child)
+        child = self.files_list.get_first_child()
+        while child is not None:
+            next_child = child.get_next_sibling()
+            self.files_list.remove(child)
+            child = next_child
+        archives = sorted(base.glob("*.basalt"), key=lambda path: path.name.lower())
+        if not archives:
             label = Gtk.Label(label="Niciun canvas salvat")
             label.set_xalign(0)
-            label.set_margin_start(12)
-            self.sidebar_list.append(label)
+            self.files_list.append(label)
             return
-        for folder in folders:
-            self._add_sidebar_canvas(folder)
+        for archive in archives:
+            self._add_file_row(archive)
+
+    def _add_file_row(self, archive):
+        button = self._sidebar_button("text-x-generic", archive.name, str(archive))
+        button.connect("clicked", lambda *_, p=archive: self.open_archive_file(p))
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        row.append(button)
+        delete = Gtk.Button(label="×")
+        delete.set_tooltip_text(f"Șterge canvasul {archive.name}")
+        delete.add_css_class("flat")
+        delete.connect("clicked", lambda *_, p=archive: self.confirm_delete_archive(p))
+        row.append(delete)
+        self.files_list.append(row)
 
     def _sidebar_button(self, icon_name, title, tooltip):
         button = Gtk.Button()
@@ -441,6 +513,54 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.refresh_sidebar()
         self.status_label.set_label(f"Canvas șters: {folder}")
 
+    def confirm_delete_archive(self, archive):
+        dialog = Gtk.AlertDialog()
+        dialog.set_message(f"Ștergi canvasul „{archive.name}”?")
+        dialog.set_detail("Se șterge fișierul .basalt care include toate notele și desenele.")
+        dialog.set_buttons(["Anulează", "Șterge"])
+        dialog.set_default_button(0)
+        dialog.set_cancel_button(0)
+        self._delete_dialog = dialog
+        dialog.choose(self, None, self._on_delete_archive_confirmed, archive)
+
+    def _on_delete_archive_confirmed(self, dialog, result, archive):
+        try:
+            choice = dialog.choose_finish(result)
+        except GLib.Error:
+            choice = 0
+        self._delete_dialog = None
+        if choice == 1:
+            self.delete_archive(archive)
+
+    def delete_archive(self, archive):
+        archive = Path(archive)
+        current = self.current_archive == archive or (
+            self.current_archive is None
+            and self.storage is not None
+            and Path(self.storage.folder) == archive
+        )
+        if current:
+            self.canvas.clear()
+            self.storage = None
+            self.current_archive = None
+            self.current_note_id = None
+        if archive.suffix == ".basalt":
+            if archive.exists():
+                archive.unlink()
+        else:
+            ProjectStorage(archive).delete_project()
+        self.unregister_canvas(archive)
+        if current:
+            main_archive = default_project_folder() / "main.basalt"
+            if main_archive.exists() and main_archive != archive:
+                self.open_archive_file(main_archive)
+            else:
+                self.new_canvas()
+        self.refresh_sidebar()
+        if self.file_browser_visible:
+            self.refresh_file_browser()
+        self.status_label.set_label(f"Canvas șters: {archive}")
+
     def delete_note_from_folder(self, folder, note_id):
         folder = Path(folder)
         if self.storage is not None and Path(self.storage.folder) == folder:
@@ -454,12 +574,21 @@ class BasaltWindow(Adw.ApplicationWindow):
 
     def ensure_storage(self):
         if self.storage is None:
-            if not self.canvas.items and not self.canvas.strokes:
-                self.open_folder(default_project_folder())
+            base = default_project_folder()
+            has_content = self.canvas.items or self.canvas.strokes or self.canvas.edges
+            main_archive = base / "main.basalt"
+            if not has_content and main_archive.exists():
+                self.open_archive_file(main_archive)
             else:
-                folder = default_project_folder()
-                self.storage = ProjectStorage(folder)
-                self.subtitle.set_subtitle(str(folder))
+                work = Path(tempfile.mkdtemp(prefix="basalt-"))
+                self.working_folder = work
+                self.current_archive = (
+                    main_archive
+                    if not has_content
+                    else base / f"canvas-{uuid.uuid4().hex[:8]}.basalt"
+                )
+                self.storage = ProjectStorage(work)
+                self.subtitle.set_subtitle(str(self.current_archive))
         return self.storage
 
     def _next_position(self):
@@ -487,13 +616,24 @@ class BasaltWindow(Adw.ApplicationWindow):
 
     def new_canvas(self, base_folder=None):
         if self.canvas.items or self.canvas.strokes or self.canvas.edges:
+            if self.storage is None:
+                self.ensure_storage()
             self.save()
         base = Path(base_folder) if base_folder is not None else default_project_folder()
         base.mkdir(parents=True, exist_ok=True)
-        folder = base / ("canvas-" + uuid.uuid4().hex[:8])
-        folder.mkdir(parents=True, exist_ok=False)
-        self.open_folder(folder)
-        self.status_label.set_label(f"Canvas nou: {folder}")
+        archive = base / f"canvas-{uuid.uuid4().hex[:8]}.basalt"
+        work = Path(tempfile.mkdtemp(prefix="basalt-"))
+        self.working_folder = work
+        self.current_archive = archive
+        self.storage = ProjectStorage(work)
+        self.current_note_id = None
+        self.file_browser_visible = False
+        self.canvas.clear()
+        self._load_data(self.storage.load())
+        self.main_stack.set_visible_child_name("canvas")
+        self.subtitle.set_subtitle(str(archive))
+        self.status_label.set_label(f"Canvas nou: {archive}")
+        self.refresh_sidebar()
 
     def _on_canvas_note_selected(self, item):
         if isinstance(item, NoteCard):
@@ -708,35 +848,28 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.status_label.set_label(CONNECT_HINT if active else DEFAULT_HINT)
 
     def choose_folder(self):
-        dialog = Gtk.FileDialog(title="Alege folderul de proiect")
+        dialog = Gtk.FileDialog(title="Deschide canvas Basalt")
         dialog.set_modal(True)
+        file_filter = Gtk.FileFilter()
+        file_filter.set_name("Canvas Basalt")
+        file_filter.add_pattern("*.basalt")
+        dialog.set_filter(file_filter)
 
         def done(fdialog, result):
             try:
-                folder = fdialog.select_folder_finish(result)
+                file = fdialog.open_finish(result)
             except GLib.Error as error:
                 self.status_label.set_label(
                     f"Eroare la deschiderea dialogului: {error.message}"
                 )
                 return
-            if folder is not None and folder.get_path() is not None:
-                self.open_folder(Path(folder.get_path()))
+            if file is not None and file.get_path() is not None:
+                self.open_archive_file(Path(file.get_path()))
 
-        dialog.select_folder(self, None, done)
+        dialog.open(self, None, done)
 
-    def open_folder(self, path, note_id=None):
-        path = Path(path)
-        if (
-            self.storage is not None
-            and Path(self.storage.folder) != path
-            and (self.canvas.items or self.canvas.strokes or self.canvas.edges)
-        ):
-            self.save()
-        self.current_note_id = note_id
-        self.storage = ProjectStorage(path)
-        self.register_canvas(path)
+    def _load_data(self, data):
         self.canvas.clear()
-        data = self.storage.load()
         for item in data["notes"]:
             self.add_note(item)
         for item in data["files"]:
@@ -756,9 +889,24 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.canvas.set_edge_width_index(data.get("edge_width_index", 1))
         self._update_width_buttons()
         self.canvas.edges_area.queue_draw()
+
+    def _current_location(self):
+        if self.current_archive is not None:
+            return self.current_archive
+        if self.storage is not None:
+            return Path(self.storage.folder)
+        return None
+
+    def _has_content(self):
+        return bool(self.canvas.items or self.canvas.strokes or self.canvas.edges)
+
+    def _open_loaded(self, path, note_id):
+        self.file_browser_visible = False
+        self._load_data(self.storage.load())
+        self.main_stack.set_visible_child_name("canvas")
         self.subtitle.set_subtitle(str(path))
         self.status_label.set_label(
-            f"Folder: {path} — {len(self.canvas.items)} elemente"
+            f"Canvas: {path} — {len(self.canvas.items)} elemente"
         )
         if note_id is not None:
             item = self.canvas.items.get(note_id)
@@ -767,6 +915,31 @@ class BasaltWindow(Adw.ApplicationWindow):
                 title = item.title_entry.get_text() if hasattr(item, "title_entry") else item.item_id
                 self.status_label.set_label(f"Deschis: {title} — {path}")
         self.refresh_sidebar()
+
+    def open_folder(self, path, note_id=None):
+        path = Path(path)
+        if self._current_location() != path and self._has_content():
+            if self.storage is None:
+                self.ensure_storage()
+            self.save()
+        self.current_archive = None
+        self.working_folder = path
+        self.storage = ProjectStorage(path)
+        self.current_note_id = note_id
+        self._open_loaded(path, note_id)
+
+    def open_archive_file(self, path, note_id=None):
+        path = Path(path)
+        if self._current_location() != path and self._has_content():
+            if self.storage is None:
+                self.ensure_storage()
+            self.save()
+        work, storage = open_archive_data(path)
+        self.working_folder = work
+        self.current_archive = path
+        self.storage = storage
+        self.current_note_id = note_id
+        self._open_loaded(path, note_id)
 
     def save(self):
         self.ensure_storage()
@@ -822,10 +995,15 @@ class BasaltWindow(Adw.ApplicationWindow):
             self.canvas.stroke_width_index,
             self.canvas.edge_width_index,
         )
+        if self.current_archive is not None:
+            create_archive(self.current_archive, self.storage.folder)
+        target = self.current_archive or self.storage.folder
         self.status_label.set_label(
-            f"Salvat în {self.storage.folder} — {len(self.canvas.items)} elemente"
+            f"Salvat în {target} — {len(self.canvas.items)} elemente"
         )
         self.refresh_sidebar()
+        if self.file_browser_visible:
+            self.refresh_file_browser()
 
 
 class BasaltApp(Adw.Application):
