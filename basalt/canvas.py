@@ -95,6 +95,7 @@ class Canvas(Gtk.Overlay):
         motion.set_propagation_phase(Gtk.PropagationPhase.BUBBLE)
         motion.connect("motion", self._on_motion)
         self.add_controller(motion)
+        self.add_tick_callback(self._sync_open_item)
 
     def add_item(self, item, vx, vy):
         item.canvas = self
@@ -139,7 +140,49 @@ class Canvas(Gtk.Overlay):
             self.selected_item = None
         self.edges_area.queue_draw()
 
+    def _restore_open_item(self, item):
+        if hasattr(item, "_normal_size_request"):
+            item.set_size_request(*item._normal_size_request)
+            item.vx = item._normal_vx
+            item.vy = item._normal_vy
+            self.move_item(item)
+            del item._normal_size_request
+            del item._normal_vx
+            del item._normal_vy
+
+    def open_item(self, item):
+        if not hasattr(item, "_normal_size_request"):
+            item._normal_vx = item.vx
+            item._normal_vy = item.vy
+            item._normal_size_request = item.get_size_request()
+        self.select_item(item)
+        width = self.get_width()
+        height = self.get_height()
+        if width > 0 and height > 0:
+            item.set_size_request(width, height)
+            item.vx = self.origin_x
+            item.vy = self.origin_y
+            self.items_area.remove(item)
+            self.items_area.put(item, 0, 0)
+        self.edges_area.queue_draw()
+
+    def _sync_open_item(self, widget, frame_clock):
+        item = self.selected_item
+        if item is not None and hasattr(item, "_normal_size_request"):
+            width = self.get_width()
+            height = self.get_height()
+            if width > 0 and height > 0:
+                if item.get_size_request() != (width, height):
+                    item.set_size_request(width, height)
+                if item.vx != self.origin_x or item.vy != self.origin_y:
+                    item.vx = self.origin_x
+                    item.vy = self.origin_y
+                    self.move_item(item)
+        return True
+
     def select_item(self, item):
+        if self.selected_item is not None and self.selected_item is not item:
+            self._restore_open_item(self.selected_item)
         if self.selected_item is not None and hasattr(self.selected_item, "set_selected"):
             self.selected_item.set_selected(False)
         self.selected_item = item

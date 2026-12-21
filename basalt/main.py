@@ -750,8 +750,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         if note_id is not None:
             item = self.canvas.items.get(note_id)
             if item is not None:
-                self.canvas.select_item(item)
-                self.canvas.center_item(item)
+                self.canvas.open_item(item)
                 title = item.title_entry.get_text() if hasattr(item, "title_entry") else item.item_id
                 self.status_label.set_label(f"Deschis: {title} — {path}")
         self.refresh_sidebar()
@@ -780,8 +779,8 @@ class BasaltWindow(Adw.ApplicationWindow):
                 notes.append(
                     {
                         "id": item.item_id,
-                        "x": item.vx,
-                        "y": item.vy,
+                        "x": getattr(item, "_normal_vx", item.vx),
+                        "y": getattr(item, "_normal_vy", item.vy),
                         "title": title,
                         "body": item.get_body(),
                         "color": item.color,
