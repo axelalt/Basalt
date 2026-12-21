@@ -3,7 +3,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 
-from gi.repository import Gdk, Gtk
+from gi.repository import Gdk, GLib, Gtk
 
 from .color import hex_to_rgba, rgba_to_hex
 
@@ -40,16 +40,15 @@ class NoteCard(Gtk.Box):
         self.title_entry.set_hexpand(True)
         self.title_entry.add_css_class("note-title")
         self.header.append(self.title_entry)
-        self.color_button = Gtk.ColorButton()
+        self.color_button = Gtk.Button(label="●")
         self.color_button.set_tooltip_text("Culoarea notei")
         self.color_button.add_css_class("flat")
-        self.color_button.connect("color-set", self._on_color_set)
+        self.color_button.connect("clicked", self._on_color_clicked)
         self.header.append(self.color_button)
         self.append(self.header)
 
         if color:
             self.set_color(hex_to_rgba(color))
-            self.color_button.set_property("rgba", self.color_rgba)
 
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -70,8 +69,20 @@ class NoteCard(Gtk.Box):
         css = f".note-{self.item_id} {{ background-color: {self.color}; }}"
         self._css_provider.load_from_data(css.encode())
 
-    def _on_color_set(self, button):
-        self.set_color(button.get_rgba())
+    def _on_color_clicked(self, button):
+        dialog = Gtk.ColorDialog(title="Culoarea notei")
+        dialog.set_modal(True)
+
+        def done(fdialog, result):
+            try:
+                rgba = fdialog.choose_rgba_finish(result)
+            except GLib.Error:
+                return
+            if rgba is None:
+                return
+            self.set_color(rgba)
+
+        dialog.choose_rgba(self.get_root(), self.color_rgba, None, done)
 
     def get_body(self):
         buf = self.text_view.get_buffer()

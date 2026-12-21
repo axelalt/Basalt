@@ -101,9 +101,9 @@ class BasaltWindow(Adw.ApplicationWindow):
         save_button.connect("clicked", lambda *_: self.save())
         self.connect_button = Gtk.ToggleButton(label="Legătură")
         self.connect_button.connect("toggled", self._on_connect_toggled)
-        self.background_button = Gtk.ColorButton()
+        self.background_button = Gtk.Button(label="Fundal")
         self.background_button.set_tooltip_text("Fundal canvas")
-        self.background_button.connect("color-set", self._on_background_set)
+        self.background_button.connect("clicked", self._on_background_clicked)
         header.pack_end(self.background_button)
         header.pack_end(self.connect_button)
         header.pack_end(save_button)
@@ -212,11 +212,23 @@ class BasaltWindow(Adw.ApplicationWindow):
             self._add_file_card(item, base_x + (i % 5) * 24, base_y + (i % 5) * 24)
         return True
 
-    def _on_background_set(self, button):
-        self.canvas.set_background(button.get_rgba())
-        self.status_label.set_label(
-            "Fundal schimbat — apasă Salvează pentru a păstra."
-        )
+    def _on_background_clicked(self, button):
+        dialog = Gtk.ColorDialog(title="Fundal canvas")
+        dialog.set_modal(True)
+
+        def done(fdialog, result):
+            try:
+                rgba = fdialog.choose_rgba_finish(result)
+            except GLib.Error:
+                return
+            if rgba is None:
+                return
+            self.canvas.set_background(rgba)
+            self.status_label.set_label(
+                "Fundal schimbat — apasă Salvează pentru a păstra."
+            )
+
+        dialog.choose_rgba(self, self.canvas.background_rgba, None, done)
 
     def _on_connect_toggled(self, button):
         active = button.get_active()
@@ -252,9 +264,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         self.canvas.strokes = data["strokes"]
         background = data["background"]
         if background:
-            rgba = hex_to_rgba(background)
-            self.canvas.set_background(rgba)
-            self.background_button.set_property("rgba", rgba)
+            self.canvas.set_background(hex_to_rgba(background))
         else:
             self.canvas.set_background(None)
         self.canvas.edges_area.queue_draw()
