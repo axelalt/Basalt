@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Basalt
+Comment=Canvas infinit local pentru note, fișiere și desene
+Exec=basalt
+Icon=accessories-text-editor
+Terminal=false
+Categories=Utility;Office;
+Keywords=canvas;notes;draw;diagram;
+StartupWMClass=app.axelalt.Basalt

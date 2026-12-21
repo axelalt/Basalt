@@ -1,0 +1,13 @@
+[project]
+name = "basalt"
+version = "0.5.9"
+description = "A fast, local-first infinite canvas for Linux GNOME. Notes as real Markdown files, no cloud, no subscriptions."
+requires-python = ">=3.10"
+dependencies = ["pygobject", "pycairo"]
+
+[project.scripts]
+basalt = "basalt.main:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
