@@ -2,8 +2,9 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
+gi.require_version("GdkPixbuf", "2.0")
 
-from gi.repository import Gdk, Gtk
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 
 from .color import hex_to_rgba, rgba_to_hex
 
@@ -18,6 +19,7 @@ class NoteCard(Gtk.Box):
         self.vy = 0.0
         self.color = None
         self.color_rgba = None
+        self.attachments = []
         self.add_css_class("note-card")
         self.add_css_class(f"note-{item_id}")
         self.set_size_request(300, 240)
@@ -68,6 +70,61 @@ class NoteCard(Gtk.Box):
         self.text_view.get_buffer().set_text(body)
         scroll.set_child(self.text_view)
         self.append(scroll)
+
+        self.attachments_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.attachments_box.set_margin_start(12)
+        self.attachments_box.set_margin_end(12)
+        self.attachments_box.set_margin_bottom(12)
+        self.attachments_box.set_visible(False)
+        self.append(self.attachments_box)
+
+    def set_attachments(self, attachments):
+        self.attachments = list(attachments)
+        child = self.attachments_box.get_first_child()
+        while child is not None:
+            next_child = child.get_next_sibling()
+            self.attachments_box.remove(child)
+            child = next_child
+        for attachment in self.attachments:
+            widget = self._attachment_widget(attachment)
+            if widget is not None:
+                self.attachments_box.append(widget)
+        self.attachments_box.set_visible(bool(self.attachments))
+
+    def add_attachment(self, attachment):
+        self.set_attachments(self.attachments + [attachment])
+
+    def _attachment_widget(self, attachment):
+        if self.window is None or self.window.storage is None:
+            return None
+        path = self.window.storage.folder / "files" / attachment["file"]
+        if attachment.get("kind") == "image":
+            picture = self._load_image(path)
+            if picture is not None:
+                return picture
+        name = attachment.get("name") or attachment["file"]
+        button = Gtk.LinkButton.new_with_label(GLib.filename_to_uri(str(path)), name)
+        button.set_tooltip_text(str(path))
+        return button
+
+    def _load_image(self, path):
+        try:
+            pixbuf = GdkPixbuf.Pixbuf.new_from_file(str(path))
+            w = pixbuf.get_width()
+            h = pixbuf.get_height()
+            scale = min(260 / w, 180 / h, 1.0)
+            if scale < 1.0:
+                pixbuf = pixbuf.scale_simple(
+                    max(int(w * scale), 1),
+                    max(int(h * scale), 1),
+                    GdkPixbuf.InterpType.BILINEAR,
+                )
+            picture = Gtk.Picture.new_for_paintable(Gdk.Texture.new_for_pixbuf(pixbuf))
+            picture.set_content_fit(Gtk.ContentFit.CONTAIN)
+            picture.set_can_shrink(True)
+            return picture
+        except GLib.Error:
+            return None
 
     def set_color(self, rgba):
         self.color_rgba = rgba

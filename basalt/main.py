@@ -170,6 +170,7 @@ class BasaltWindow(Adw.ApplicationWindow):
             }
         note = NoteCard(item["id"], item["title"], item["body"], item.get("color"))
         note.window = self
+        note.set_attachments(item.get("attachments", []))
         self.canvas.add_item(note, item["x"], item["y"])
 
     def delete_note(self, note):
@@ -248,6 +249,20 @@ class BasaltWindow(Adw.ApplicationWindow):
             self.status_label.set_label("Drop nesuportat: nu am găsit fișiere locale.")
             return False
         self.ensure_storage()
+        target = self.canvas.get_item_at(x, y)
+        if isinstance(target, NoteCard):
+            for path in paths:
+                item = self.storage.import_file(path)
+                target.add_attachment(
+                    {
+                        "id": item["id"],
+                        "file": item["file"],
+                        "kind": item["kind"],
+                        "name": Path(path).name,
+                    }
+                )
+            self.status_label.set_label(f"Adăugate {len(paths)} fișiere în notă")
+            return True
         base_x = x + self.canvas.origin_x - 150
         base_y = y + self.canvas.origin_y - 120
         for i, path in enumerate(paths):
@@ -332,6 +347,7 @@ class BasaltWindow(Adw.ApplicationWindow):
                         "title": item.title_entry.get_text().strip() or "Fără titlu",
                         "body": item.get_body(),
                         "color": item.color,
+                        "attachments": item.attachments,
                     }
                 )
             else:

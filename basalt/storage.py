@@ -26,6 +26,7 @@ class ProjectStorage:
                     "title": title,
                     "body": body,
                     "color": item.get("color"),
+                    "attachments": item.get("attachments", []),
                 }
             )
         files = [
@@ -79,6 +80,7 @@ class ProjectStorage:
                     "x": note["x"],
                     "y": note["y"],
                     "color": note.get("color"),
+                    "attachments": note.get("attachments", []),
                 }
             )
         layout["files"] = [
