@@ -32,15 +32,15 @@ STYLE = b"""
   border-radius: 12px;
   box-shadow: 0 1px 4px alpha(@card_fg_color, 0.12);
 }
-.note-title.entry,
-.note-title.entry:focus {
+entry.note-title,
+entry.note-title:focus {
   background-color: transparent;
   border: none;
   box-shadow: none;
   font-weight: 700;
 }
-.note-body.textview,
-.note-body.textview text {
+textview.note-body,
+textview.note-body text {
   background-color: transparent;
 }
 .status-bar label {
@@ -228,7 +228,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         for item in data["notes"]:
             self.add_note(item)
         for item in data["files"]:
-            self._add_file_card(item)
+            self._add_file_card(item, item["x"], item["y"])
         self.canvas.edges = data["edges"]
         self.canvas.strokes = data["strokes"]
         self.canvas.edges_area.queue_draw()

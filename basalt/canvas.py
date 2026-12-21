@@ -23,8 +23,12 @@ class Canvas(Gtk.Fixed):
         self.pending_from = None
         self.pending_x = 0.0
         self.pending_y = 0.0
-        self._draw_x = 0.0
-        self._draw_y = 0.0
+        self._pan_origin_x = 0.0
+        self._pan_origin_y = 0.0
+        self._draw_start_x = 0.0
+        self._draw_start_y = 0.0
+        self._connect_start_x = 0.0
+        self._connect_start_y = 0.0
 
         self.edges_area = Gtk.DrawingArea()
         self.edges_area.set_can_target(False)
@@ -34,6 +38,7 @@ class Canvas(Gtk.Fixed):
 
         pan = Gtk.GestureDrag()
         pan.set_button(Gdk.BUTTON_MIDDLE)
+        pan.connect("drag-begin", self._on_pan_begin)
         pan.connect("drag-update", self._on_pan)
         self.add_controller(pan)
 
@@ -131,14 +136,22 @@ class Canvas(Gtk.Fixed):
         self._apply_origin(dx, dy)
         return True
 
+    def _on_pan_begin(self, gesture, x, y):
+        self._pan_origin_x = self.origin_x
+        self._pan_origin_y = self.origin_y
+
     def _on_pan(self, gesture, dx, dy):
-        self._apply_origin(-dx, -dy)
+        self.origin_x = self._pan_origin_x - dx
+        self.origin_y = self._pan_origin_y - dy
+        for item in self.items.values():
+            self.move_item(item)
+        self.edges_area.queue_draw()
 
     def _on_draw_begin(self, gesture, x, y):
         if self.connect_mode:
             return
-        self._draw_x = x
-        self._draw_y = y
+        self._draw_start_x = x
+        self._draw_start_y = y
         self.current_stroke = {
             "id": "stroke-" + uuid.uuid4().hex[:8],
             "points": [[x + self.origin_x, y + self.origin_y]],
@@ -148,10 +161,10 @@ class Canvas(Gtk.Fixed):
     def _on_draw_update(self, gesture, dx, dy):
         if self.current_stroke is None:
             return
-        self._draw_x += dx
-        self._draw_y += dy
+        x = self._draw_start_x + dx
+        y = self._draw_start_y + dy
         self.current_stroke["points"].append(
-            [self._draw_x + self.origin_x, self._draw_y + self.origin_y]
+            [x + self.origin_x, y + self.origin_y]
         )
         self.edges_area.queue_draw()
 
@@ -168,6 +181,8 @@ class Canvas(Gtk.Fixed):
         item = self.get_item_at(x, y)
         if item is None:
             return
+        self._connect_start_x = x
+        self._connect_start_y = y
         self.pending_from = item.item_id
         self.pending_x = x
         self.pending_y = y
@@ -176,8 +191,8 @@ class Canvas(Gtk.Fixed):
     def _on_connect_update(self, gesture, dx, dy):
         if self.pending_from is None:
             return
-        self.pending_x += dx
-        self.pending_y += dy
+        self.pending_x = self._connect_start_x + dx
+        self.pending_y = self._connect_start_y + dy
         self.edges_area.queue_draw()
 
     def _on_connect_end(self, gesture, velocity_x, velocity_y):

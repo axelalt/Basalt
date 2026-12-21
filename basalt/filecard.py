@@ -20,6 +20,8 @@ class FileCard(Gtk.Box):
         self.path = path
         self.kind = kind
         self.file_name = file_name
+        self._drag_start_vx = 0.0
+        self._drag_start_vy = 0.0
         self.add_css_class("note-card")
         self.set_size_request(300, 240)
 
@@ -36,6 +38,7 @@ class FileCard(Gtk.Box):
         self.append(header)
 
         drag = Gtk.GestureDrag()
+        drag.connect("drag-begin", self._on_drag_begin)
         drag.connect("drag-update", self._on_drag)
         header.add_controller(drag)
 
@@ -101,10 +104,14 @@ class FileCard(Gtk.Box):
         else:
             self._last_click_time = now
 
+    def _on_drag_begin(self, gesture, x, y):
+        self._drag_start_vx = self.vx
+        self._drag_start_vy = self.vy
+
     def _on_drag(self, gesture, dx, dy):
         if self.canvas is not None and self.canvas.connect_mode:
             return
-        self.vx += dx
-        self.vy += dy
+        self.vx = self._drag_start_vx + dx
+        self.vy = self._drag_start_vy + dy
         if self.canvas is not None:
             self.canvas.move_item(self)
