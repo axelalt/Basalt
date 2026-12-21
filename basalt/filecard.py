@@ -38,6 +38,7 @@ class FileCard(Gtk.Box):
         self.append(header)
 
         drag = Gtk.GestureDrag()
+        drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         drag.connect("drag-begin", self._on_drag_begin)
         drag.connect("drag-update", self._on_drag)
         header.add_controller(drag)
@@ -105,8 +106,11 @@ class FileCard(Gtk.Box):
             self._last_click_time = now
 
     def _on_drag_begin(self, gesture, x, y):
+        if self.canvas is not None and self.canvas.connect_mode:
+            return
         self._drag_start_vx = self.vx
         self._drag_start_vy = self.vy
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
 
     def _on_drag(self, gesture, dx, dy):
         if self.canvas is not None and self.canvas.connect_mode:

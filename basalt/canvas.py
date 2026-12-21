@@ -150,6 +150,8 @@ class Canvas(Gtk.Fixed):
     def _on_draw_begin(self, gesture, x, y):
         if self.connect_mode:
             return
+        if self.get_item_at(x, y) is not None:
+            return
         self._draw_start_x = x
         self._draw_start_y = y
         self.current_stroke = {
