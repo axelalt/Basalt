@@ -97,10 +97,15 @@ class BasaltWindow(Adw.ApplicationWindow):
         add_note_button = Gtk.Button(label="Notă nouă")
         add_note_button.add_css_class("suggested-action")
         add_note_button.connect("clicked", lambda *_: self.add_note())
-        add_file_button = Gtk.Button(label="Adaugă fișier…")
+        add_file_button = Gtk.Button(label="Fișier…")
         add_file_button.connect("clicked", lambda *_: self.add_files())
-        open_button = Gtk.Button(label="Deschide folder…")
+        open_button = Gtk.Button(label="Deschide…")
         open_button.connect("clicked", lambda *_: self.choose_folder())
+        new_canvas_button = Gtk.Button(label="Nou canvas")
+        new_canvas_button.set_tooltip_text(
+            "Salvează canvasul curent și deschide unul gol într-un folder nou"
+        )
+        new_canvas_button.connect("clicked", lambda *_: self.new_canvas())
         save_button = Gtk.Button(label="Salvează")
         save_button.connect("clicked", lambda *_: self.save())
         self.connect_button = Gtk.ToggleButton(label="Legătură")
@@ -114,6 +119,7 @@ class BasaltWindow(Adw.ApplicationWindow):
         header.pack_end(open_button)
         header.pack_end(add_file_button)
         header.pack_end(add_note_button)
+        header.pack_end(new_canvas_button)
         layout.append(header)
 
         self.canvas = Canvas()
@@ -202,6 +208,16 @@ class BasaltWindow(Adw.ApplicationWindow):
         note.window = self
         note.set_attachments(item.get("attachments", []))
         self.canvas.add_item(note, item["x"], item["y"])
+
+    def new_canvas(self, base_folder=None):
+        if self.canvas.items or self.canvas.strokes or self.canvas.edges:
+            self.save()
+        base = Path(base_folder) if base_folder is not None else default_project_folder()
+        base.mkdir(parents=True, exist_ok=True)
+        folder = base / ("canvas-" + uuid.uuid4().hex[:8])
+        folder.mkdir(parents=True, exist_ok=False)
+        self.open_folder(folder)
+        self.status_label.set_label(f"Canvas nou: {folder}")
 
     def delete_note(self, note):
         self.canvas.delete_item(note)
